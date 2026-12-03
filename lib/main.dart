@@ -4545,6 +4545,7 @@ class _InformationPanelState extends State<_InformationPanel> {
     'quests' => Icons.assignment_outlined,
     'pre_sortie' => Icons.security_outlined,
     'sortie_experience' => Icons.trending_up,
+    'smart' => Icons.dashboard_customize_outlined,
     _ => Icons.dashboard_outlined,
   };
 
@@ -5185,6 +5186,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                           l10n.briefingTabPreSortie,
                                         'sortie_experience' =>
                                           l10n.sortieExperience,
+                                        'smart' => l10n.smartPanelTitle,
                                         _ => id,
                                       },
                                 icon:
@@ -5204,6 +5206,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                   'quests' => l10n.questBrief,
                                   'pre_sortie' => l10n.preSortieCheck,
                                   'sortie_experience' => l10n.sortieExperience,
+                                  'smart' => l10n.smartPanelTitle,
                                   _ => id,
                                 },
                               ),

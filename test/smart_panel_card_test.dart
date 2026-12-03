@@ -6,6 +6,7 @@ import 'package:yahagi_kancolle_browser/src/bridge/captured_api_event.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/dashboard_card.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/layout/dashboard_editing_scope.dart';
+import 'package:yahagi_kancolle_browser/src/layout/dashboard_presentation_scope.dart';
 import 'package:yahagi_kancolle_browser/src/layout/panel_style.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
@@ -104,6 +105,51 @@ void main() {
       expect(controller.state, SmartPanelState.practice);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final panel in PanelStyle.values) {
+    testWidgets(
+      'tabbed briefing keeps the state title as the menu anchor ($panel)',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('zh'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: SizedBox(
+                width: 360,
+                child: DashboardPresentationScope(
+                  tabbed: true,
+                  child: PanelStyleScope(
+                    style: panel,
+                    child: SmartPanelCard(
+                      controller: controller,
+                      collapsed: false,
+                      onToggleCollapse: () {},
+                      headerStyle: SmartPanelHeaderStyle.dropdown,
+                      stateBody: (context, state) => _EmbedProbe(state),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byKey(const Key('dashboard-card-title-tap')),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.text(_zh.smartPanelStateHome));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(_zh.smartPanelStateQuests).last);
+        await tester.pumpAndSettle();
+        expect(controller.state, SmartPanelState.quests);
+        expect(find.text('body:quests:true'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('collapsed dropdown title does not open the menu', (

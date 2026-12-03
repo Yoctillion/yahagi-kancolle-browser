@@ -108,7 +108,7 @@ class DashboardCard extends StatelessWidget {
             if (tabbed &&
                 (headerAction != null ||
                     (!collapsed && (titleBadge != null || trailing != null))))
-              _tabbedHeaderControls()
+              _tabbedHeaderControls(context)
             else if (!tabbed)
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -233,25 +233,50 @@ class DashboardCard extends StatelessWidget {
 
   // The enclosing tab already names the module. Keep only its controls here,
   // using their natural height and width so larger text is never scaled down.
-  Widget _tabbedHeaderControls() => SingleChildScrollView(
-    key: const PageStorageKey('dashboard-card-tab-controls-scroll'),
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!collapsed && titleBadge != null) ...[
-          titleBadge!,
-          if (trailing != null || headerAction != null)
-            const SizedBox(width: 8),
+  // A tappable title is itself a control (the smart panel's state menu), so it
+  // survives as the menu's anchor.
+  Widget _tabbedHeaderControls(BuildContext context) {
+    final badge = collapsed ? null : titleBadge;
+    final lead = onTitleTap == null
+        ? badge
+        : _titleTapTarget(
+            context,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showTitle)
+                  Text(
+                    title,
+                    style: appTextStyle(
+                      context,
+                      _titleStyle(PanelStyleScope.isFlat(context)),
+                    ),
+                  ),
+                if (showTitle && badge != null) const SizedBox(width: 8),
+                ?badge,
+              ],
+            ),
+          );
+    return SingleChildScrollView(
+      key: const PageStorageKey('dashboard-card-tab-controls-scroll'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (lead != null) ...[
+            lead,
+            if (trailing != null || headerAction != null)
+              const SizedBox(width: 8),
+          ],
+          if (!collapsed && trailing != null) ...[
+            trailing!,
+            if (headerAction != null) const SizedBox(width: 3),
+          ],
+          ?headerAction,
         ],
-        if (!collapsed && trailing != null) ...[
-          trailing!,
-          if (headerAction != null) const SizedBox(width: 3),
-        ],
-        ?headerAction,
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   // Scaling the whole row would shrink the title whenever one child (badge,
   // switcher, gear) is taller than the 24dp header, so only that child scales.
