@@ -32,6 +32,7 @@ void main() {
           'quests',
           'pre_sortie',
           'sortie_experience',
+          'items',
           'smart',
         ],
         [
@@ -44,10 +45,12 @@ void main() {
           'expedition',
           'repair',
           'smart',
+          'items',
           'quests',
         ],
         [
           'sortie_experience',
+          'items',
           'smart',
           'pre_sortie',
           'construction',
@@ -129,6 +132,7 @@ void main() {
         'construction',
         'pre_sortie',
         'sortie_experience',
+        'items',
         'smart',
       ]);
       expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);

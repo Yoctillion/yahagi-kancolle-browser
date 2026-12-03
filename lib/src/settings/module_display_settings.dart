@@ -5,6 +5,7 @@ import '../layout/flat_empty_text.dart';
 import '../layout/flat_style.dart';
 import '../layout/panel_style.dart';
 import 'fleet_display_options.dart';
+import 'item_panel_settings.dart';
 import 'layout_settings_controller.dart';
 import 'game_display_settings_dialog.dart';
 import 'smart_panel_settings.dart';
@@ -87,6 +88,48 @@ const _smartHeaderStyleLabels = {
   SmartPanelHeaderStyle.tabs: FleetUiKeys.smartHeaderTabs,
   SmartPanelHeaderStyle.icons: FleetUiKeys.smartHeaderIcons,
 };
+// The smart panel opens its own settings, so the shared item view choice has
+// to be reachable from there too.
+bool _showsItemPanelOptions(String module) =>
+    module == 'items' || module == 'smart';
+
+const _itemPanelModeLabels = {
+  ItemPanelMode.compact: FleetUiKeys.itemPanelCompact,
+  ItemPanelMode.detailed: FleetUiKeys.itemPanelDetailed,
+};
+
+List<Widget> _itemPanelOptions(
+  BuildContext context,
+  LayoutSettingsController controller,
+) {
+  return [
+    const SizedBox(height: 12),
+    Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant),
+    const SizedBox(height: 8),
+    Text(
+      fleetText(context, FleetUiKeys.itemPanelView),
+      style: TextStyle(
+        color: Theme.of(context).colorScheme.primary,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    const SizedBox(height: 4),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final entry in _itemPanelModeLabels.entries)
+          ChoiceChip(
+            key: Key('item-panel-mode-${entry.key.name}'),
+            label: Text(fleetText(context, entry.value)),
+            selected: controller.itemPanelMode == entry.key,
+            showCheckmark: false,
+            onSelected: (_) => controller.setItemPanelMode(entry.key),
+          ),
+      ],
+    ),
+  ];
+}
 
 List<Widget> _smartPanelOptions(
   BuildContext context,
@@ -151,6 +194,8 @@ Future<void> showModuleDisplaySettings(
         controller.setSmartPanelHeaderStyle(SmartPanelHeaderStyle.dropdown),
         controller.setSmartPanelAutoSwitch(true),
       ],
+      if (_showsItemPanelOptions(module))
+        controller.setItemPanelMode(ItemPanelMode.compact),
     ]);
   }
 
@@ -192,6 +237,13 @@ Future<void> showModuleDisplaySettings(
       for (final style in SmartPanelHeaderStyle.values) {
         if (id == 'smart-header-style-${style.name}') {
           return controller.setSmartPanelHeaderStyle(style);
+        }
+      }
+    }
+    if (_showsItemPanelOptions(module)) {
+      for (final mode in ItemPanelMode.values) {
+        if (id == 'item-panel-mode-${mode.name}') {
+          return controller.setItemPanelMode(mode);
         }
       }
     }
@@ -280,6 +332,15 @@ Future<void> showModuleDisplaySettings(
             controller.smartPanelAutoSwitch,
           ),
         ],
+        if (_showsItemPanelOptions(module))
+          for (final entry in _itemPanelModeLabels.entries)
+            item(
+              'item-panel-mode-${entry.key.name}',
+              FleetUiKeys.itemPanelView,
+              entry.value,
+              controller.itemPanelMode == entry.key,
+              singleChoice: true,
+            ),
       ];
     },
     builder: (context, close) => Dialog(
@@ -402,6 +463,8 @@ Future<void> showModuleDisplaySettings(
                     ],
                     if (module == 'smart')
                       ..._smartPanelOptions(context, controller),
+                    if (_showsItemPanelOptions(module))
+                      ..._itemPanelOptions(context, controller),
                     if (module == 'repair') ...[
                       const SizedBox(height: 12),
                       Divider(

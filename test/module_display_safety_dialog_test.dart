@@ -10,6 +10,7 @@ import 'package:yahagi_kancolle_browser/src/browser/native_game_warning_dialog.d
 import 'package:yahagi_kancolle_browser/src/fleet/fleet_ui_strings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/fleet_display_options.dart';
 import 'package:yahagi_kancolle_browser/src/settings/fleet_display_settings_section.dart';
+import 'package:yahagi_kancolle_browser/src/settings/item_panel_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/game_display_settings_dialog.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
@@ -38,6 +39,7 @@ void main() {
           for (final _ in options.keys) '显示内容',
           if (module == 'repair') ...['舰队切换名称', '舰队切换名称'],
           if (module == 'smart') ...['头部样式', '头部样式', '头部样式', '自动切换'],
+          if (module == 'items' || module == 'smart') ...['道具视图', '道具视图'],
         ]);
         expect(h.row('appearance-logo')['label'], 'LOGO');
         expect(h.row('appearance-name')['label'], '名字');
@@ -57,6 +59,9 @@ void main() {
           if (module == 'smart')
             for (final style in SmartPanelHeaderStyle.values)
               'smart-header-style-${style.name}',
+          if (module == 'items' || module == 'smart')
+            for (final mode in ItemPanelMode.values)
+              'item-panel-mode-${mode.name}',
         ]);
         if (module == 'repair') {
           expect(
@@ -103,6 +108,11 @@ void main() {
           expect(h.settings.smartPanelHeaderStyle, SmartPanelHeaderStyle.icons);
           expect(h.settings.smartPanelAutoSwitch, isFalse);
         }
+        if (module == 'items' || module == 'smart') {
+          h.port.toggle('item-panel-mode-detailed', true);
+          await tester.pump();
+          expect(h.settings.itemPanelMode, ItemPanelMode.detailed);
+        }
         h.port.reset();
         await tester.pump();
         expect(h.settings.moduleShowLogo(module), isTrue);
@@ -123,6 +133,9 @@ void main() {
             SmartPanelHeaderStyle.dropdown,
           );
           expect(h.settings.smartPanelAutoSwitch, isTrue);
+        }
+        if (module == 'items' || module == 'smart') {
+          expect(h.settings.itemPanelMode, ItemPanelMode.compact);
         }
         h.port.finish();
         await tester.pumpAndSettle();
