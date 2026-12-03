@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -5,6 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_controller.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_detail_strings.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_fleet_grid.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_air_report.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_models.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_node_label_resolver.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_pills.dart';
 import 'package:yahagi_kancolle_browser/src/battle/fcd_map_dataset.dart';
@@ -14,8 +19,10 @@ import 'package:yahagi_kancolle_browser/src/battle/prediction/battle_prediction_
 import 'package:yahagi_kancolle_browser/src/bridge/captured_api_event.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state_reducer.dart';
+import 'package:yahagi_kancolle_browser/src/layout/flat_style.dart';
 import 'package:yahagi_kancolle_browser/src/layout/panel_style.dart';
 import 'package:yahagi_kancolle_browser/src/settings/battle_prediction_settings.dart';
+import 'package:yahagi_kancolle_browser/src/settings/battle_status_effect_settings.dart';
 
 import 'fixtures/kcsapi_fixtures.dart';
 
@@ -26,7 +33,6 @@ const _dropLine = Key('battle-drop-line');
 const _battleTagLine = Key('battle-tag-line');
 const _nodeIcon = Key('battle-node-icon');
 const _navigationHeader = Key('battle-navigation-header');
-const _sideBySideFleets = Key('navigation-side-by-side-fleets');
 const _enemyPreview = Key('official-enemy-preview');
 const _friendFleets = Key('navigation-friendly-fleets');
 const _appFont = 'HarmonyOS_Sans_SC';
@@ -242,7 +248,46 @@ void main() {
   }
 
   group('flat navigation header', () {
-    for (final compact in [true, false]) {
+    testWidgets('compact header puts the node first and the last formation '
+        'on the formation line', (tester) async {
+      final memory = await FormationMemoryController.load(
+        MemoryFormationMemoryStore(<String, int>{'1-1-1': 5}),
+      );
+      final controller = createController(formationMemory: memory);
+      await send(controller, mapStartEvent);
+
+      await pumpCard(tester, controller);
+
+      expect(find.byType(NodeTypePill), findsNothing);
+      final header = find.byKey(const Key('battle-navigation-header'));
+      expect(
+        tester
+            .widget<Text>(
+              find.descendant(
+                of: header,
+                matching: find.byKey(const Key('flat-battle-header-node')),
+              ),
+            )
+            .data,
+        '节点 1',
+      );
+      final text = tester.widget<Text>(
+        find.descendant(of: header, matching: find.byKey(_tagLine)),
+      );
+      expect(text.textSpan!.toPlainText(), '普通战斗');
+      expect(
+        _spanWithText(text.textSpan!, '普通战斗')!.style!.color,
+        nodeTypePillColors('普通战斗').foreground,
+      );
+      expect(
+        _plainTextUnder(tester, find.byKey(_formationLine)),
+        contains('上次：单横阵'),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    {
+      const compact = false;
       testWidgets('node type is text, not a pill (compact: $compact)', (
         tester,
       ) async {
@@ -264,27 +309,19 @@ void main() {
         final text = tester.widget<Text>(tagLine);
         expect(text.maxLines, 2);
         expect(text.overflow, TextOverflow.ellipsis);
-        expect(text.textSpan!.toPlainText(), '节点 1 · 普通战斗 · 上次：单横阵');
+        expect(text.textSpan!.toPlainText(), '普通战斗');
         expect(
           _spanWithText(text.textSpan!, '普通战斗')!.style!.color,
           nodeTypePillColors('普通战斗').foreground,
         );
         expect(
-          _spanWithText(text.textSpan!, '上次：单横阵')!.style!.color,
-          const Color(0xff8197a5),
+          _plainTextUnder(tester, find.byKey(_formationLine)),
+          contains('上次：单横阵'),
         );
-        final node = _spanWithText(text.textSpan!, '节点 1')!.style!;
-        expect(node.fontSize, 11);
-        expect(node.fontWeight, FontWeight.w700);
-        if (compact) {
-          expect(
-            find.descendant(
-              of: find.byKey(const Key('battle-navigation-header')),
-              matching: tagLine,
-            ),
-            findsOneWidget,
-          );
-        }
+        final node = tester.widget<Text>(
+          find.byKey(const Key('flat-battle-header-node')),
+        );
+        expect(node.data, '节点 1');
       });
     }
 
@@ -369,8 +406,37 @@ void main() {
       )..addFont(rootBundle.load('assets/fonts/HarmonyOS_Sans_SC.ttf'))).load();
     });
 
-    for (final compact in [true, false]) {
-      testWidgets('node header leads the content below the map ($compact)', (
+    testWidgets('the compact header holds the map above its node row', (
+      tester,
+    ) async {
+      final controller = createController(withMap: true);
+      await send(controller, _navigation(3, 100, start: true, preview: true));
+
+      await pumpCard(tester, controller);
+
+      final header = find.byKey(_navigationHeader);
+      final map = find.byKey(_mapSection);
+      expect(find.descendant(of: header, matching: map), findsOneWidget);
+      expect(
+        find.descendant(
+          of: header,
+          matching: find.byKey(const Key('sortie-map-toggle')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getBottomLeft(map).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.byKey(_nodeIcon)).dy),
+      );
+      expect(
+        tester.getTopLeft(find.byKey(_formationLine)).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(header).dy),
+      );
+    });
+
+    {
+      const compact = false;
+      testWidgets('node header leads the grid and holds the map ($compact)', (
         tester,
       ) async {
         final controller = createController(withMap: true);
@@ -378,17 +444,24 @@ void main() {
 
         await pumpCard(tester, controller, compact: compact);
 
-        final map = tester.getRect(find.byKey(_mapSection));
-        final header = tester.getRect(find.byKey(_navigationHeader));
-        expect(header.top, greaterThanOrEqualTo(map.bottom));
+        expect(find.byKey(_enemyPreview), findsNothing);
+        final header = find.byKey(_navigationHeader);
         expect(
-          header.bottom,
-          lessThanOrEqualTo(tester.getTopLeft(find.byKey(_enemyPreview)).dy),
+          find.descendant(
+            of: header,
+            matching: find.byKey(const Key('sortie-map-toggle')),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.byKey(const Key('compact-fleet-grid'))).dy -
+              tester.getBottomLeft(header).dy,
+          greaterThanOrEqualTo(flatSectionGap),
         );
       });
     }
 
-    testWidgets('the header reads icon, node, then type on one line', (
+    testWidgets('the header reads icon, node, then the node type', (
       tester,
     ) async {
       final controller = createController(withMap: true);
@@ -396,18 +469,23 @@ void main() {
 
       await pumpCard(tester, controller, width: 210, fontFamily: _appFont);
 
-      final letter = controller.current!.context.forecastNodeLabel;
-      final line = find.byKey(_tagLine);
+      final node = find.byKey(const Key('flat-battle-header-node'));
       expect(
-        tester.widget<Text>(line).textSpan!.toPlainText(),
-        '$letter · 普通战斗',
+        tester.widget<Text>(node).data,
+        controller.current!.context.forecastNodeLabel,
       );
       expect(
-        tester.getTopRight(find.byKey(_nodeIcon)).dx,
-        lessThanOrEqualTo(tester.getTopLeft(line).dx),
+        tester.widget<Text>(find.byKey(_tagLine)).textSpan!.toPlainText(),
+        '普通战斗',
       );
-      // The flat header's single-line height, icon included.
-      expect(tester.getSize(find.byKey(_navigationHeader)).height, 20);
+      final icon = tester.getRect(find.byKey(_nodeIcon));
+      final letter = tester.getRect(node);
+      expect(icon.right, lessThanOrEqualTo(letter.left));
+      expect(icon.top, lessThan(letter.bottom));
+      expect(
+        tester.getTopLeft(find.byKey(_tagLine)).dy,
+        greaterThanOrEqualTo(letter.bottom),
+      );
     });
 
     testWidgets('the header survives a sortie with no map data', (
@@ -422,7 +500,7 @@ void main() {
       expect(find.byKey(_navigationHeader), findsOneWidget);
     });
 
-    testWidgets('a custom order keeps the header ahead of the content', (
+    testWidgets('a custom order no longer applies to the flat panel', (
       tester,
     ) async {
       final controller = createController(withMap: true);
@@ -440,17 +518,35 @@ void main() {
       );
 
       final header = tester.getRect(find.byKey(_navigationHeader));
+      expect(find.byKey(_enemyPreview), findsNothing);
+      expect(find.byKey(_friendFleets), findsNothing);
       expect(
-        header.bottom,
-        lessThanOrEqualTo(tester.getTopLeft(find.byKey(_enemyPreview)).dy),
-      );
-      expect(
-        tester.getTopLeft(find.byKey(_friendFleets)).dy,
-        greaterThan(tester.getTopLeft(find.byKey(_enemyPreview)).dy),
+        tester.getTopLeft(find.byKey(const Key('compact-fleet-grid'))).dy,
+        greaterThanOrEqualTo(header.bottom),
       );
     });
 
-    testWidgets('friend and enemy share rows when there is room', (
+    void expectPreviewBesideFriends(WidgetTester tester, int rows) {
+      final friend = tester.getRect(
+        find.byKey(const Key('compact-fleet-col-friend')),
+      );
+      final enemy = tester.getRect(
+        find.byKey(const Key('compact-fleet-col-enemy')),
+      );
+      expect(enemy.left, greaterThanOrEqualTo(friend.right));
+      for (var index = 0; index < rows; index++) {
+        final preview = tester.getRect(
+          find.byKey(Key('compact-preview-enemy-$index')),
+        );
+        final bar = tester.getRect(
+          find.byKey(Key('compact-bar-friend-$index')),
+        );
+        expect(preview.top, bar.top, reason: 'row $index');
+        expect(preview.height, bar.height, reason: 'row $index');
+      }
+    }
+
+    testWidgets('preview names sit beside the friendly HP rows', (
       tester,
     ) async {
       final controller = createController(withMap: true);
@@ -458,57 +554,26 @@ void main() {
 
       await pumpCard(tester, controller, fontFamily: _appFont);
 
-      expect(find.byKey(_sideBySideFleets), findsOneWidget);
-      final friend = tester.getRect(find.byKey(_friendFleets));
-      final enemy = tester.getRect(find.byKey(_enemyPreview));
-      expect(friend.top, enemy.top);
-      expect(enemy.left, greaterThanOrEqualTo(friend.right));
-      for (final index in [0, 1]) {
-        expect(
-          tester
-              .getTopLeft(find.byKey(Key('official-enemy-preview-row-$index')))
-              .dy,
-          tester.getTopLeft(find.byKey(Key('battle-ship-friend-$index'))).dy,
-          reason: 'row $index',
-        );
-      }
+      expect(find.byKey(_enemyPreview), findsNothing);
+      expect(find.byKey(_friendFleets), findsNothing);
+      expectPreviewBesideFriends(tester, 2);
     });
 
-    testWidgets('a default phone panel shares rows too', (tester) async {
+    testWidgets('a default phone panel keeps the same grid', (tester) async {
       final controller = createController(withMap: true);
       await send(controller, _navigation(3, 100, start: true, preview: true));
 
       await pumpCard(tester, controller, width: 210, fontFamily: _appFont);
 
-      expect(find.byKey(_sideBySideFleets), findsOneWidget);
+      expectPreviewBesideFriends(tester, 2);
       expect(
-        tester
-            .getTopLeft(find.byKey(const Key('official-enemy-preview-row-0')))
-            .dy,
-        tester.getTopLeft(find.byKey(const Key('battle-ship-friend-0'))).dy,
-      );
-      expect(find.text('敌方预测'), findsOneWidget);
-    });
-
-    testWidgets('a narrow panel stacks the fleets instead of squeezing', (
-      tester,
-    ) async {
-      final controller = createController(withMap: true);
-      await send(controller, _navigation(3, 100, start: true, preview: true));
-
-      await pumpCard(tester, controller, width: 200);
-
-      expect(find.byKey(_sideBySideFleets), findsNothing);
-      expect(
-        tester.getTopLeft(find.byKey(_friendFleets)).dy,
-        greaterThanOrEqualTo(
-          tester.getBottomLeft(find.byKey(_enemyPreview)).dy,
-        ),
+        _plainTextUnder(tester, find.byKey(_formationLine)),
+        contains('敌方预测'),
       );
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('no preview leaves the friendly fleet at full width', (
+    testWidgets('no preview keeps the friendly fleet on its half', (
       tester,
     ) async {
       final controller = createController(withMap: true);
@@ -516,10 +581,9 @@ void main() {
 
       await pumpCard(tester, controller);
 
-      expect(find.byKey(_sideBySideFleets), findsNothing);
       expect(
-        tester.getSize(find.byKey(_friendFleets)).width,
-        tester.getSize(find.byKey(_navigationHeader)).width,
+        tester.getSize(find.byKey(const Key('compact-fleet-col-friend'))).width,
+        lessThan(tester.getSize(find.byKey(_navigationHeader)).width * .6),
       );
     });
 
@@ -554,7 +618,7 @@ void main() {
     }
 
     for (final locale in _allLocales) {
-      testWidgets('side-by-side fleets fit the threshold in $locale', (
+      testWidgets('the navigation grid fits a narrow panel in $locale', (
         tester,
       ) async {
         final controller = createController(withMap: true);
@@ -563,7 +627,10 @@ void main() {
         await pumpCard(tester, controller, locale: locale, width: 202);
 
         expect(tester.takeException(), isNull);
-        expect(find.byKey(_sideBySideFleets), findsOneWidget);
+        expect(
+          find.byKey(const Key('compact-preview-enemy-0')),
+          findsOneWidget,
+        );
       });
     }
 
@@ -574,7 +641,6 @@ void main() {
       await pumpCard(tester, controller, flat: false);
 
       expect(find.byKey(_nodeIcon), findsNothing);
-      expect(find.byKey(_sideBySideFleets), findsNothing);
       expect(
         tester.getBottomLeft(find.byKey(_navigationHeader)).dy,
         lessThanOrEqualTo(tester.getTopLeft(find.byKey(_mapSection)).dy),
@@ -590,15 +656,9 @@ void main() {
 
       await pumpCard(tester, controller);
 
-      final summary = mapSummary(tester);
-      expect(summary, '2-5');
-      expect(
-        find.descendant(
-          of: find.byKey(_mapSection),
-          matching: find.textContaining('当前'),
-        ),
-        findsNothing,
-      );
+      final toggle = find.byKey(const Key('sortie-map-toggle'));
+      expect(find.descendant(of: toggle, matching: find.text('2-5')), findsOne);
+      expect(find.textContaining('当前'), findsNothing);
     });
 
     testWidgets('non-flat summary still names the current node', (
@@ -655,70 +715,6 @@ void main() {
     });
   });
 
-  group('flat navigation sections', () {
-    for (final compact in [true, false]) {
-      testWidgets('enemy preview and fleets lose their blocks ($compact)', (
-        tester,
-      ) async {
-        final controller = createController(withMap: true);
-        await send(controller, _navigation(3, 100, start: true, preview: true));
-
-        await pumpCard(tester, controller, compact: compact);
-
-        final preview = find.byKey(const Key('official-enemy-preview'));
-        expect(
-          tester
-              .widget<Container>(
-                find
-                    .descendant(of: preview, matching: find.byType(Container))
-                    .first,
-              )
-              .decoration,
-          isNull,
-        );
-        final fleets = find.byKey(const Key('navigation-friendly-fleets'));
-        final containers = tester
-            .widgetList<Container>(
-              find.descendant(of: fleets, matching: find.byType(Container)),
-            )
-            .toList();
-        expect(containers, isNotEmpty);
-        for (final container in containers) {
-          final decoration = container.decoration;
-          if (decoration is BoxDecoration) {
-            expect(decoration.color, isNot(const Color(0xff10212e)));
-          }
-        }
-        final dividers = tester
-            .widgetList<Divider>(
-              find.descendant(of: fleets, matching: find.byType(Divider)),
-            )
-            .toList();
-        expect(dividers, isNotEmpty);
-        for (final divider in dividers) {
-          expect(divider.color, const Color(0xff1b3142));
-        }
-        // Sections stack at the flat 4 dp rhythm, with the node header
-        // leading the content right below the map.
-        final header = find.byKey(_navigationHeader);
-        expect(
-          tester.getTopLeft(header).dy -
-              tester.getBottomLeft(find.byKey(_mapSection)).dy,
-          4,
-        );
-        expect(
-          tester.getTopLeft(preview).dy - tester.getBottomLeft(header).dy,
-          4,
-        );
-        final firstShip = find.byKey(const Key('battle-ship-friend-0'));
-        expect(
-          tester.widget<Padding>(firstShip).padding,
-          const EdgeInsets.symmetric(vertical: 2),
-        );
-      });
-    }
-  });
-
   group('flat battle result', () {
     setUpAll(() async {
       await (FontLoader(
@@ -729,7 +725,26 @@ void main() {
     Future<BattleController> resultController() async {
       final controller = createController();
       await send(controller, mapStartEvent);
-      await send(controller, dayBattleEvent);
+      final decoded =
+          jsonDecode(dayBattleEvent.responseBody) as Map<String, dynamic>;
+      final data = Map<String, Object?>.from(decoded['api_data'] as Map);
+      data['api_kouku'] = <String, Object?>{
+        'api_stage1': <String, Object?>{
+          'api_disp_seiku': 2,
+          'api_f_count': 12,
+          'api_f_lostcount': 1,
+          'api_e_count': 30,
+          'api_e_lostcount': 9,
+        },
+      };
+      await send(
+        controller,
+        kcsapiEvent(
+          dayBattleEvent.path,
+          data,
+          sequence: dayBattleEvent.sequence,
+        ),
+      );
       await send(controller, battleResultEvent);
       return controller;
     }
@@ -800,7 +815,7 @@ void main() {
           final tagParagraph = _paragraphsUnder(tester, tags).single;
           final air = lookupAppLocalizations(
             locale,
-          ).airStateLabel(strings.localize('未知'));
+          ).airStateLabel(strings.localize('优势'));
           final airStart = tagText.indexOf(air);
           expect(airStart, isNonNegative);
           final visibleEnd = tagParagraph
@@ -819,6 +834,50 @@ void main() {
         });
       }
     }
+
+    testWidgets('flat detailed mode shares the compact header', (tester) async {
+      final controller = createController(withMap: true);
+      await send(controller, mapStartEvent);
+      await send(controller, dayBattleEvent);
+      await send(controller, battleResultEvent);
+
+      await pumpCard(tester, controller, compact: false);
+      await tester.tap(find.byKey(const Key('battle-mode-detailed')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('battle-result-header')), findsOneWidget);
+      expect(find.byKey(const Key('sortie-map-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('battle-rank-badge')), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is BattleRankBadge &&
+              (widget.size == 48 || widget.size == 50),
+        ),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('battle-side-by-side-fleets')), findsNothing);
+      expect(find.byKey(const Key('detailed-battle-panel')), findsOneWidget);
+      expect(find.byKey(const Key('compact-battle-panel')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('flat detailed navigation uses the grid', (tester) async {
+      final memory = await FormationMemoryController.load(
+        MemoryFormationMemoryStore(<String, int>{'1-1-1': 5}),
+      );
+      final controller = createController(formationMemory: memory);
+      await send(controller, mapStartEvent);
+
+      await pumpCard(tester, controller, compact: false);
+      await tester.tap(find.byKey(const Key('battle-mode-detailed')));
+      await tester.pump();
+
+      expect(find.byKey(const Key('compact-fleet-grid')), findsOneWidget);
+      expect(find.byKey(_formationLine), findsOneWidget);
+      expect(find.byKey(_friendFleets), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('node icon leads the header and the rank closes it', (
       tester,
@@ -1025,6 +1084,288 @@ void main() {
       );
       expect(find.byKey(_formationLine), findsNothing);
       expect(find.byKey(_dropLine), findsNothing);
+    });
+  });
+
+  group('flat fleet grid ship names and ghost', () {
+    BattleShipSnapshot ship(
+      BattleSide side,
+      int position, {
+      String name = '夕張',
+      int initialHp = 30,
+      int currentHp = 30,
+      int maxHp = 50,
+      int damageReceived = 0,
+      bool isEscaped = false,
+    }) => BattleShipSnapshot(
+      masterId: 115,
+      name: name,
+      side: side,
+      fleetRole: BattleFleetRole.main,
+      position: position,
+      initialHp: initialHp,
+      maxHp: maxHp,
+      currentHp: currentHp,
+      damageReceived: damageReceived,
+      isEscaped: isEscaped,
+    );
+
+    Future<void> pumpGrid(
+      WidgetTester tester,
+      LiveBattle battle, {
+      bool showShipNames = true,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(420, 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          theme: ThemeData(brightness: Brightness.dark, fontFamily: _appFont),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 210,
+                child: PanelStyleScope(
+                  style: PanelStyle.flat,
+                  child: BattleFleetGrid(
+                    battle: battle,
+                    damagePulseMode: DamagePulseFilter.off,
+                    showShipNames: showShipNames,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    LiveBattle battleOf(
+      List<BattleShipSnapshot> friends, {
+      List<BattleShipSnapshot> enemies = const <BattleShipSnapshot>[],
+      BattleDisplayStage stage = BattleDisplayStage.battle,
+      List<EnemyPreviewShip>? preview,
+    }) => LiveBattle(
+      context: const BattleContext(),
+      friendMain: friends,
+      enemyMain: enemies,
+      displayStage: stage,
+      enemyPreviewShips: preview,
+    );
+
+    testWidgets('shows ship names when showShipNames', (tester) async {
+      await pumpGrid(
+        tester,
+        battleOf(<BattleShipSnapshot>[ship(BattleSide.friend, 0)]),
+      );
+
+      final row = find.byKey(const Key('compact-name-friend-0'));
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.text('夕張')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('long ship name takes all width left of the hp text', (
+      tester,
+    ) async {
+      await pumpGrid(
+        tester,
+        battleOf(<BattleShipSnapshot>[
+          ship(BattleSide.friend, 0, name: 'Graf Zeppelin改 Graf Zeppelin改'),
+        ]),
+      );
+
+      final row = find.byKey(const Key('compact-name-friend-0'));
+      final name = find.descendant(
+        of: row,
+        matching: find.textContaining('Graf'),
+      );
+      final hp = find.descendant(of: row, matching: find.text('30 / 50'));
+      final rowWidth = tester.getSize(row).width;
+      final hpWidth = tester.getSize(hp).width;
+      expect(tester.getSize(name).width, closeTo(rowWidth - hpWidth - 3, 1));
+    });
+
+    testWidgets('drops damage suffix and paints ghost', (tester) async {
+      await pumpGrid(
+        tester,
+        battleOf(<BattleShipSnapshot>[
+          ship(
+            BattleSide.friend,
+            0,
+            initialHp: 50,
+            currentHp: 20,
+            damageReceived: 30,
+          ),
+        ]),
+      );
+
+      expect(find.textContaining('(-'), findsNothing);
+      expect(find.byKey(const Key('prophet-hp-ghost')), findsWidgets);
+    });
+
+    testWidgets('ghost color does not follow pre-battle HP', (tester) async {
+      await pumpGrid(
+        tester,
+        battleOf(<BattleShipSnapshot>[
+          // Full HP down to heavy damage, and lightly damaged down further.
+          ship(BattleSide.friend, 0, initialHp: 50, currentHp: 5),
+          ship(BattleSide.friend, 1, initialHp: 30, currentHp: 10),
+        ]),
+        showShipNames: false,
+      );
+
+      Color ghostColor(int index) => tester
+          .widget<ColoredBox>(
+            find.descendant(
+              of: find.descendant(
+                of: find.byKey(Key('compact-bar-friend-$index')),
+                matching: find.byKey(const Key('prophet-hp-ghost')),
+              ),
+              matching: find.byType(ColoredBox),
+            ),
+          )
+          .color;
+      expect(ghostColor(0), ghostColor(1));
+    });
+
+    testWidgets('damage-control revive shows no ghost', (tester) async {
+      await pumpGrid(
+        tester,
+        battleOf(<BattleShipSnapshot>[
+          ship(BattleSide.friend, 0, initialHp: 5, currentHp: 10),
+        ]),
+      );
+
+      expect(find.byKey(const Key('prophet-hp-ghost')), findsNothing);
+    });
+
+    testWidgets('preview names align with named rows', (tester) async {
+      await pumpGrid(
+        tester,
+        battleOf(
+          <BattleShipSnapshot>[
+            ship(BattleSide.friend, 0),
+            ship(BattleSide.friend, 1),
+          ],
+          stage: BattleDisplayStage.navigation,
+          preview: const <EnemyPreviewShip>[
+            EnemyPreviewShip(masterId: 1501, name: '駆逐イ級'),
+            EnemyPreviewShip(masterId: 1502, name: '駆逐ロ級'),
+          ],
+        ),
+      );
+
+      for (var i = 0; i < 2; i++) {
+        expect(
+          tester.getTopLeft(find.byKey(Key('compact-preview-enemy-$i'))).dy,
+          tester.getTopLeft(find.byKey(Key('compact-bar-friend-$i'))).dy,
+        );
+      }
+      expect(
+        tester.getSize(find.byKey(const Key('compact-preview-enemy-0'))).height,
+        tester.getSize(find.byKey(const Key('compact-bar-friend-0'))).height,
+      );
+    });
+
+    LiveBattle cutInBattle(
+      int position, {
+      List<BattleShipSnapshot> escort = const <BattleShipSnapshot>[],
+      BattleDisplayStage stage = BattleDisplayStage.battle,
+    }) => LiveBattle(
+      context: const BattleContext(),
+      friendMain: <BattleShipSnapshot>[
+        for (var i = 0; i < 3; i++) ship(BattleSide.friend, i),
+      ],
+      friendEscort: escort,
+      enemyMain: <BattleShipSnapshot>[ship(BattleSide.enemy, 0)],
+      displayStage: stage,
+      dayAir: DayAirReport(
+        antiAirCutIns: <AntiAirCutIn>[
+          AntiAirCutIn(position: position, kind: 5),
+        ],
+      ),
+    );
+
+    testWidgets('anti-air cut-in mark sits on the firing ship', (tester) async {
+      await pumpGrid(tester, cutInBattle(1), showShipNames: false);
+
+      final mark = find.byKey(const Key('compact-aaci-friend-1'));
+      expect(mark, findsOneWidget);
+      expect(
+        find.descendant(of: mark, matching: find.text('5')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('compact-aaci-friend-0')), findsNothing);
+      final hp = find.descendant(
+        of: find.byKey(const Key('compact-bar-friend-1')),
+        matching: find.text('30 / 50'),
+      );
+      expect(
+        tester.getTopLeft(mark).dx,
+        greaterThan(tester.getTopRight(hp).dx),
+      );
+    });
+
+    testWidgets('anti-air cut-in mark follows the name when names show', (
+      tester,
+    ) async {
+      await pumpGrid(tester, cutInBattle(1));
+
+      final mark = find.byKey(const Key('compact-aaci-friend-1'));
+      final name = find.descendant(
+        of: find.byKey(const Key('compact-name-friend-1')),
+        matching: find.text('夕張'),
+      );
+      expect(mark, findsOneWidget);
+      expect(
+        tester.getTopLeft(mark).dx,
+        greaterThan(tester.getTopLeft(name).dx),
+      );
+      expect(
+        (tester.getCenter(mark).dy - tester.getCenter(name).dy).abs(),
+        lessThan(4),
+      );
+    });
+
+    testWidgets('anti-air cut-in position 7 marks the escort ship', (
+      tester,
+    ) async {
+      final escort = <BattleShipSnapshot>[
+        for (var i = 0; i < 3; i++)
+          BattleShipSnapshot(
+            masterId: 115,
+            name: '夕張',
+            side: BattleSide.friend,
+            fleetRole: BattleFleetRole.escort,
+            position: i,
+            initialHp: 30,
+            maxHp: 50,
+            currentHp: 30,
+          ),
+      ];
+      await pumpGrid(tester, cutInBattle(7, escort: escort));
+
+      expect(
+        find.byKey(const Key('compact-aaci-friend-escort-1')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('compact-aaci-friend-main-1')), findsNothing);
+    });
+
+    testWidgets('no anti-air cut-in mark while navigating', (tester) async {
+      await pumpGrid(
+        tester,
+        cutInBattle(1, stage: BattleDisplayStage.navigation),
+      );
+
+      expect(find.byKey(const Key('compact-aaci-friend-1')), findsNothing);
     });
   });
 }

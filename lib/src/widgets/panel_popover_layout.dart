@@ -9,11 +9,13 @@ class PanelPopoverLayout extends StatelessWidget {
     required this.anchor,
     required this.viewport,
     required this.child,
+    this.maxWidth = 270,
   });
 
   final Rect anchor;
   final Rect? viewport;
   final Widget child;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +28,7 @@ class PanelPopoverLayout extends StatelessWidget {
           anchor: anchor,
           insets: media.padding + media.viewInsets,
           viewport: viewport,
+          maxWidth: maxWidth,
         ),
         child: child,
       ),
@@ -50,10 +53,12 @@ class _PopoverPosition extends SingleChildLayoutDelegate {
   const _PopoverPosition({
     required this.anchor,
     required this.insets,
+    required this.maxWidth,
     this.viewport,
   });
   final Rect anchor;
   final EdgeInsets insets;
+  final double maxWidth;
   final Rect? viewport;
 
   Rect _bounds(Size size) {
@@ -78,7 +83,7 @@ class _PopoverPosition extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     final bounds = _bounds(constraints.biggest);
-    final width = math.min(270.0, bounds.width);
+    final width = math.min(maxWidth, bounds.width);
     return BoxConstraints(
       minWidth: width,
       maxWidth: width,
@@ -122,5 +127,6 @@ class _PopoverPosition extends SingleChildLayoutDelegate {
   bool shouldRelayout(_PopoverPosition oldDelegate) =>
       anchor != oldDelegate.anchor ||
       insets != oldDelegate.insets ||
+      maxWidth != oldDelegate.maxWidth ||
       viewport != oldDelegate.viewport;
 }

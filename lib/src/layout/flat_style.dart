@@ -13,9 +13,27 @@ const flatSectionGap = 4.0;
 
 const flatNodeIconSize = 16.0;
 
-/// Content width below which two fleet columns squeeze ship names and HP
-/// together. The default phone panel is about 210 wide with 198 of content.
-const flatSideBySideFleetsMinWidth = 190.0;
 const flatHeaderHeight = 24.0;
 const flatActionIconSize = 17.0;
 const flatEditRowHeight = 32.0;
+
+// 舰名行里的当前/最大血量，比无舰名行的 10 小一号，给舰名让宽度。
+const flatNamedHpFontSize = 9.0;
+
+// 航空战 / 夜战区块。
+const flatAllyLossColor = Color(0xffe6a04a);
+const flatEnemyLossColor = Color(0xffff8c78);
+const flatSectionTitleColor = Color(0xff70c7bc);
+
+/// Marks the jet strike stage among the air losses; no loss color is gold.
+const flatJetColor = Color(0xffffd65c);
+const flatAirPhaseFontSize = 9.5;
+const flatAirHeadFontSize = 9.0;
+
+/// Pre-battle HP behind the bar. One neutral tone, like KC3Kai's gray
+/// pre-battle bar: HP colors would put green next to red on a heavy hit.
+const flatHpGhostColor = Color(0xffd5dbdf);
+
+/// Text marking a friend or enemy side, as in the formation row.
+const flatFriendSideColor = Color(0xff70c7bc);
+const flatEnemySideColor = Color(0xffff8c78);

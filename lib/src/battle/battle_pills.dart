@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
 import '../layout/flat_style.dart';
-import 'battle_node_icon.dart';
 import 'battle_ui_text.dart';
 import 'battle_detail_strings.dart';
 
@@ -79,7 +80,15 @@ class AdaptiveBattleHeader extends StatelessWidget {
   }
 }
 
-const Color _flatAirColor = Color(0xff7fd6c8);
+/// Flat-style air state color, from best (green) to worst (red).
+Color flatAirStateColor(String state) => switch (state) {
+  '确保' => flatDoneColor,
+  '优势' => const Color(0xff83d5c8),
+  '均衡' => const Color(0xffffc95c),
+  '劣势' => const Color(0xffffa05c),
+  '丧失' => const Color(0xffff8c78),
+  _ => flatMutedColor,
+};
 const Color _flatGainColor = Color(0xff83d5c8);
 const Color _flatLossColor = Color(0xffff8c78);
 
@@ -96,10 +105,19 @@ class BattleTagLine extends StatelessWidget {
     super.key = const Key('battle-tag-line'),
     required this.battle,
     this.metaLabels = const <String>[],
+    this.extras = const <String>[],
+    this.extraWidgets = const <Widget>[],
   });
 
   final LiveBattle battle;
   final List<String> metaLabels;
+
+  /// Muted trailing segments that wrap whole, so a ship or plane name never
+  /// splits across lines.
+  final List<String> extras;
+
+  /// Trailing segments drawn as widgets, such as contact plane marks.
+  final List<Widget> extraWidgets;
 
   @override
   Widget build(BuildContext context) {
@@ -107,15 +125,24 @@ class BattleTagLine extends StatelessWidget {
         AppLocalizations.of(context) ??
         lookupAppLocalizations(const Locale('zh'));
     final strings = BattleDetailStrings.of(context);
+    final airState = _contestedAirState(battle);
     final segments = <(String, Color)>[
-      if (battle.airSuperiority != null)
+      if (airState != null)
         (
-          l10n.airStateLabel(strings.localize(battle.airSuperiority!)),
-          _flatAirColor,
+          l10n.airStateLabel(strings.localize(airState)),
+          flatAirStateColor(airState),
         ),
       for (final label in metaLabels) (strings.localize(label), flatMutedColor),
     ];
+    if (segments.isEmpty && extras.isEmpty && extraWidgets.isEmpty) {
+      return const SizedBox.shrink();
+    }
     const style = TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600);
+    final extraStyle = TextStyle(
+      fontSize: flatAirPhaseFontSize,
+      fontWeight: FontWeight.w400,
+      color: appColor(context, flatMutedColor),
+    );
     return Text.rich(
       appTextSpan(
         context,
@@ -133,14 +160,46 @@ class BattleTagLine extends StatelessWidget {
                 style: TextStyle(color: segments[index].$2),
               ),
             ],
+            for (var index = 0; index < extras.length; index++) ...<InlineSpan>[
+              if (segments.isNotEmpty || index > 0) flatSegmentSeparator,
+              TextSpan(text: _unbreakable(extras[index]), style: extraStyle),
+            ],
+            for (
+              var index = 0;
+              index < extraWidgets.length;
+              index++
+            ) ...<InlineSpan>[
+              if (segments.isNotEmpty || extras.isNotEmpty || index > 0)
+                flatSegmentSeparator,
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: extraWidgets[index],
+              ),
+            ],
           ],
         ),
       ),
-      maxLines: 2,
+      maxLines: 3,
       overflow: TextOverflow.ellipsis,
     );
   }
 }
+
+// The game still reports an air state when neither side sent planes, and
+// "unknown" when no air phase ran; neither tells the player anything.
+String? _contestedAirState(LiveBattle battle) {
+  final state = battle.airSuperiority;
+  final fighter = battle.dayAir?.fighter;
+  final planes = (fighter?.friend?.count ?? 0) + (fighter?.enemy?.count ?? 0);
+  if (state == null || state == '未知' || planes <= 0) return null;
+  return state;
+}
+
+// Word joiners between characters and no-break spaces keep a segment on one
+// line; CJK text may otherwise break between any two characters.
+String _unbreakable(String text) => String.fromCharCodes(
+  text.runes.expand((rune) => <int>[rune == 0x20 ? 0xa0 : rune, 0x2060]),
+);
 
 /// Drops and rewards split out of [BattleTagLine] so they wrap instead of
 /// being cut off by its ellipsis. Carries its own top gap so an empty line
@@ -254,125 +313,107 @@ List<Widget> navigationHeaderPills(
     },
 ];
 
-/// Flat-style navigation header: the node icon, then the node name and the
-/// navigation pill contents as one run of text, what the node gave or is first.
-class FlatNavigationHeader extends StatelessWidget {
-  const FlatNavigationHeader({
-    super.key,
-    required this.battle,
-    required this.showLastFormationHint,
-  });
+List<InlineSpan> _navigationSegmentSpans(
+  BuildContext context,
+  NavigationHeaderSegment segment,
+) {
+  final l10n =
+      AppLocalizations.of(context) ??
+      lookupAppLocalizations(const Locale('zh'));
+  final strings = BattleDetailStrings.of(context);
+  return switch (segment) {
+    LastFormationHeaderSegment(:final formation) => [
+      TextSpan(
+        text: l10n.battleLastFormation(
+          strings.localize(formationLabel(formation)),
+        ),
+        style: const TextStyle(color: flatMutedColor),
+      ),
+    ],
+    CombinedFleetHeaderSegment(:final type) => [
+      TextSpan(
+        text: strings.localize(type.label),
+        style: const TextStyle(color: flatMutedColor),
+      ),
+    ],
+    ResourceChangesHeaderSegment(:final changes) => [
+      for (var index = 0; index < changes.length; index++) ...[
+        if (index > 0) const TextSpan(text: ' '),
+        WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: Image.asset(
+            'assets/images/material/${changes[index].type.apiId.toString().padLeft(2, '0')}.png',
+            key: Key('battle-resource-icon-${changes[index].type.apiId}'),
+            width: 11,
+            height: 11,
+            fit: BoxFit.contain,
+          ),
+        ),
+        TextSpan(
+          text: _signed(changes[index].amount),
+          style: TextStyle(
+            color: changes[index].amount < 0 ? _flatLossColor : _flatGainColor,
+          ),
+        ),
+      ],
+    ],
+    RewardItemsHeaderSegment(:final items) => [
+      TextSpan(
+        text: _rewardItemsText(items),
+        style: const TextStyle(color: flatAccentColor),
+      ),
+    ],
+    NodeTypeHeaderSegment(:final label) => [
+      TextSpan(
+        text: strings.localize(label),
+        style: TextStyle(color: nodeTypePillColors(label).foreground),
+      ),
+    ],
+  };
+}
+
+bool _isNavigationOutcome(NavigationHeaderSegment segment) =>
+    segment is ResourceChangesHeaderSegment ||
+    segment is RewardItemsHeaderSegment ||
+    segment is NodeTypeHeaderSegment;
+
+/// The navigation header's text after the node, for a header that shows the
+/// node itself. The last formation is left to the formation line.
+class FlatNavigationTagLine extends StatelessWidget {
+  const FlatNavigationTagLine({super.key, required this.battle});
 
   final LiveBattle battle;
-  final bool showLastFormationHint;
 
   @override
   Widget build(BuildContext context) {
-    final l10n =
-        AppLocalizations.of(context) ??
-        lookupAppLocalizations(const Locale('zh'));
-    final strings = BattleDetailStrings.of(context);
-    List<InlineSpan> spansOf(
-      NavigationHeaderSegment segment,
-    ) => switch (segment) {
-      LastFormationHeaderSegment(:final formation) => [
-        TextSpan(
-          text: l10n.battleLastFormation(
-            strings.localize(formationLabel(formation)),
-          ),
-          style: const TextStyle(color: flatMutedColor),
-        ),
-      ],
-      CombinedFleetHeaderSegment(:final type) => [
-        TextSpan(
-          text: strings.localize(type.label),
-          style: const TextStyle(color: flatMutedColor),
-        ),
-      ],
-      ResourceChangesHeaderSegment(:final changes) => [
-        for (var index = 0; index < changes.length; index++) ...[
-          if (index > 0) const TextSpan(text: ' '),
-          WidgetSpan(
-            alignment: PlaceholderAlignment.middle,
-            child: Image.asset(
-              'assets/images/material/${changes[index].type.apiId.toString().padLeft(2, '0')}.png',
-              key: Key('battle-resource-icon-${changes[index].type.apiId}'),
-              width: 11,
-              height: 11,
-              fit: BoxFit.contain,
-            ),
-          ),
-          TextSpan(
-            text: _signed(changes[index].amount),
-            style: TextStyle(
-              color: changes[index].amount < 0
-                  ? _flatLossColor
-                  : _flatGainColor,
-            ),
-          ),
-        ],
-      ],
-      RewardItemsHeaderSegment(:final items) => [
-        TextSpan(
-          text: _rewardItemsText(items),
-          style: const TextStyle(color: flatAccentColor),
-        ),
-      ],
-      NodeTypeHeaderSegment(:final label) => [
-        TextSpan(
-          text: strings.localize(label),
-          style: TextStyle(color: nodeTypePillColors(label).foreground),
-        ),
-      ],
-    };
     final segments = navigationHeaderSegments(
       battle,
-      showLastFormationHint: showLastFormationHint,
+      showLastFormationHint: false,
     );
-    bool isOutcome(NavigationHeaderSegment segment) =>
-        segment is ResourceChangesHeaderSegment ||
-        segment is RewardItemsHeaderSegment ||
-        segment is NodeTypeHeaderSegment;
-    return Row(
-      children: <Widget>[
-        BattleNodeIcon(nodeContext: battle.context),
-        const SizedBox(width: 4),
-        Expanded(
-          child: Text.rich(
-            key: const Key('battle-navigation-tag-line'),
-            appTextSpan(
-              context,
-              TextSpan(
-                style: const TextStyle(
-                  fontSize: flatSmallFontSize,
-                  fontWeight: FontWeight.w600,
-                ),
-                children: <InlineSpan>[
-                  TextSpan(
-                    text: strings.localize(battle.context.forecastNodeLabel),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: flatRowFontSize,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  for (final segment in segments.where(isOutcome)) ...[
-                    flatSegmentSeparator,
-                    ...spansOf(segment),
-                  ],
-                  for (final segment in segments)
-                    if (!isOutcome(segment)) ...[
-                      flatSegmentSeparator,
-                      ...spansOf(segment),
-                    ],
-                ],
-              ),
-            ),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+    if (segments.isEmpty) return const SizedBox.shrink();
+    final ordered = <NavigationHeaderSegment>[
+      ...segments.where(_isNavigationOutcome),
+      ...segments.where((segment) => !_isNavigationOutcome(segment)),
+    ];
+    return Text.rich(
+      key: const Key('battle-navigation-tag-line'),
+      appTextSpan(
+        context,
+        TextSpan(
+          style: const TextStyle(
+            fontSize: flatSmallFontSize,
+            fontWeight: FontWeight.w600,
           ),
+          children: <InlineSpan>[
+            for (var index = 0; index < ordered.length; index++) ...[
+              if (index > 0) flatSegmentSeparator,
+              ..._navigationSegmentSpans(context, ordered[index]),
+            ],
+          ],
         ),
-      ],
+      ),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }
@@ -850,7 +891,8 @@ class BattleRankBadge extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: appColor(context, colors.background),
-        borderRadius: BorderRadius.circular(9),
+        // Full-size badges keep 9; small ones round less so they stay square.
+        borderRadius: BorderRadius.circular(math.min(9, size * .3)),
         border: Border.all(color: appColor(context, colors.border)),
       ),
       child: Text(

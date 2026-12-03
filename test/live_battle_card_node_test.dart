@@ -8,6 +8,7 @@ import 'package:yahagi_kancolle_browser/src/battle/battle_models.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_node_label_resolver.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_pills.dart';
 import 'package:yahagi_kancolle_browser/src/battle/detailed_battle_panel.dart';
+import 'package:yahagi_kancolle_browser/src/battle/flat_battle_header.dart';
 import 'package:yahagi_kancolle_browser/src/battle/formation_memory.dart';
 import 'package:yahagi_kancolle_browser/src/battle/live_battle_card.dart';
 import 'package:yahagi_kancolle_browser/src/battle/official_enemy_preview.dart';
@@ -50,12 +51,22 @@ final class _InlinePredictionExecutor implements BattlePredictionExecutor {
       (engine: engine, prediction: engine.append(path: path, data: data));
 }
 
-CapturedApiEvent _dayBattleWithAirSuperiority(int seiku) {
+CapturedApiEvent _dayBattleWithAirSuperiority(
+  int seiku, {
+  int friendPlanes = 12,
+  int enemyPlanes = 30,
+}) {
   final decoded =
       jsonDecode(dayBattleEvent.responseBody) as Map<String, dynamic>;
   final data = Map<String, Object?>.from(decoded['api_data'] as Map);
   data['api_kouku'] = <String, Object?>{
-    'api_stage1': <String, Object?>{'api_disp_seiku': seiku},
+    'api_stage1': <String, Object?>{
+      'api_disp_seiku': seiku,
+      'api_f_count': friendPlanes,
+      'api_f_lostcount': 0,
+      'api_e_count': enemyPlanes,
+      'api_e_lostcount': enemyPlanes ~/ 2,
+    },
   };
   return kcsapiEvent(
     dayBattleEvent.path,
@@ -1232,7 +1243,8 @@ void main() {
       expect(find.byKey(const Key('compact-fleet-col-enemy')), findsOneWidget);
       expect(find.text('我方舰队（单纵阵）'), findsOneWidget);
       expect(find.text('敌方舰队（单纵阵）'), findsOneWidget);
-      expect(find.text('18 / 30 (-12)'), findsWidgets);
+      expect(find.text('18 / 30'), findsWidgets);
+      expect(find.byKey(const Key('prophet-hp-ghost')), findsWidgets);
       expect(find.text('昼战'), findsOneWidget);
       expect(find.text('己方 单纵阵'), findsNothing);
       expect(find.text('敌方 单纵阵'), findsNothing);
@@ -1564,11 +1576,15 @@ void main() {
 
     final row = find.byKey(const Key('compact-bar-friend-0'));
     expect(row, findsOneWidget);
-    final hpText = find.descendant(
-      of: row,
-      matching: find.text('18 / 30 (-12)'),
-    );
+    final hpText = find.descendant(of: row, matching: find.text('18 / 30'));
     expect(hpText, findsOneWidget);
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byKey(const Key('prophet-hp-ghost')),
+      ),
+      findsOneWidget,
+    );
     expect(tester.widget<Text>(hpText).style?.color, const Color(0xffffc940));
     final crown = find.byKey(const Key('compact-mvp-friend-0'));
     expect(crown, findsOneWidget);
@@ -1643,7 +1659,7 @@ void main() {
     );
     final friendHp = find.descendant(
       of: find.byKey(const Key('compact-bar-friend-0')),
-      matching: find.text('18 / 30 (-12)'),
+      matching: find.text('18 / 30'),
     );
 
     expect(tester.widget<Text>(friendTitle).style?.fontSize, 11);
@@ -1759,12 +1775,13 @@ void main() {
 
     await _pumpCard(tester, controller);
 
-    expect(find.text('18 / 30 (-12)'), findsOneWidget);
+    expect(find.text('18 / 30'), findsOneWidget);
+    expect(find.byKey(const Key('prophet-hp-ghost')), findsWidgets);
     expect(find.textContaining('疲劳'), findsNothing);
     expect(find.textContaining('伤害 '), findsNothing);
 
     final shipRow = find.byKey(const Key('battle-ship-friend-0'));
-    final hpCenter = tester.getCenter(find.text('18 / 30 (-12)'));
+    final hpCenter = tester.getCenter(find.text('18 / 30'));
     final nameCenter = tester.getCenter(
       find.descendant(of: shipRow, matching: find.byType(Text)).first,
     );
@@ -1774,7 +1791,7 @@ void main() {
     );
     expect(barFinder, findsOneWidget);
     expect(
-      tester.widget<Text>(find.text('18 / 30 (-12)')).style?.color,
+      tester.widget<Text>(find.text('18 / 30')).style?.color,
       const Color(0xffffc940),
     );
     expect(
@@ -1785,8 +1802,11 @@ void main() {
     final hpBlockMid = (hpCenter.dy + barCenter.dy) / 2;
     expect((nameCenter.dy - hpBlockMid).abs(), lessThan(3));
 
-    final tooltip = tester.widget<Tooltip>(find.byType(Tooltip).first);
-    expect(tooltip.message, isNotEmpty);
+    // Tapping the row opens the details popover, so the name has no tip.
+    expect(
+      find.descendant(of: shipRow, matching: find.byType(Tooltip)),
+      findsNothing,
+    );
     expect(find.byKey(const Key('battle-mvp-friend-0')), findsOneWidget);
     expect(
       find.byKey(const Key('battle-damage-row-pulse-friend-0')),
@@ -1813,7 +1833,7 @@ void main() {
     );
     expect(
       find.ancestor(
-        of: find.byType(Tooltip).first,
+        of: find.descendant(of: shipRow, matching: find.byType(Text)).first,
         matching: find.byType(Opacity),
       ),
       findsNothing,
@@ -2006,10 +2026,13 @@ void main() {
 
       await _pumpFlatCompactCard(tester, controller);
 
-      final header = tester.widget<Container>(
-        find.byKey(const Key('battle-navigation-header')),
+      final filled = find.descendant(
+        of: find.byKey(const Key('battle-navigation-header')),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Container && widget.decoration != null,
+        ),
       );
-      expect(header.decoration, isNull);
+      expect(filled, findsNothing);
       expect(find.text('航向'), findsOneWidget);
       expect(filledContainer(const Color(0xff18343c)), findsNothing);
     });
@@ -2057,7 +2080,8 @@ void main() {
           .textSpan!
           .toPlainText();
       expect(text, contains('制空：确保'));
-      expect(text, contains(' · '));
+      // Day battle is the usual case and is no longer spelled out.
+      expect(text, isNot(contains('昼战')));
     });
 
     testWidgets('a boss node is named by the badge, not the tag line', (
@@ -2084,26 +2108,51 @@ void main() {
       // No map data here, so the node name is still spelled out.
       final nodeName = controller.current!.context.forecastNodeLabel;
       expect(
-        find.descendant(
-          of: find.byType(AdaptiveBattleHeader),
-          matching: find.text(nodeName),
-        ),
-        findsOneWidget,
+        tester
+            .widget<Text>(find.byKey(const Key('flat-battle-header-node')))
+            .data,
+        nodeName,
       );
-      final segments = tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const Key('battle-tag-line')),
-              matching: find.byType(Text),
-            ),
-          )
-          .textSpan!
-          .toPlainText()
-          .split('·')
-          .map((s) => s.trim())
-          .toList();
-      expect(segments, contains('制空：未知'));
-      expect(segments, isNot(contains('Boss 战')));
+      // Nothing flew, so neither "unknown" air nor the boss tag is listed.
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('battle-tag-line')),
+          matching: find.byType(Text),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('air state shows supremacy when only the friend sent planes', (
+      tester,
+    ) async {
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      controller
+        ..accept(mapStartEvent)
+        ..accept(_dayBattleWithAirSuperiority(1, enemyPlanes: 0));
+      await controller.idle;
+
+      await _pumpFlatCompactCard(tester, controller);
+
+      expect(find.textContaining('确保', findRichText: true), findsOneWidget);
+    });
+
+    testWidgets('air state is left out when neither side sent planes', (
+      tester,
+    ) async {
+      final controller = _createController();
+      addTearDown(controller.dispose);
+      controller
+        ..accept(mapStartEvent)
+        ..accept(
+          _dayBattleWithAirSuperiority(1, friendPlanes: 0, enemyPlanes: 0),
+        );
+      await controller.idle;
+
+      await _pumpFlatCompactCard(tester, controller);
+
+      expect(find.textContaining('制空', findRichText: true), findsNothing);
     });
 
     testWidgets('bars are 4 high and fleet columns have no backing block', (
@@ -2139,7 +2188,7 @@ void main() {
       }
       expect(
         tester.getSize(find.byKey(const Key('battle-rank-badge'))).width,
-        28,
+        FlatBattleHeader.rankBadgeSize,
       );
     });
   });

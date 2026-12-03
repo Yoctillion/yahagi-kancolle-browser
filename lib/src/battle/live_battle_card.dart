@@ -10,15 +10,15 @@ import '../layout/flat_list_row.dart';
 import '../layout/flat_style.dart';
 import '../layout/module_summaries.dart';
 
+import 'battle_contact.dart';
 import 'battle_controller.dart';
+import 'battle_fleet_grid.dart';
 import 'battle_models.dart';
 import 'battle_node_icon.dart';
 import 'battle_pills.dart';
 import 'battle_prediction_sections.dart';
 import 'battle_ship_details_popover.dart';
 import '../fleet/dashboard_card.dart';
-import '../fleet/ship_status_style.dart';
-import '../fleet/ship_status_visuals.dart';
 import '../fleet/status_density.dart';
 import '../layout/flat_text_toggle.dart';
 import '../layout/panel_style.dart';
@@ -30,7 +30,9 @@ import '../settings/panel_view_preferences.dart';
 import 'detailed_battle_panel.dart';
 import 'land_base_raid_panel.dart';
 import 'official_enemy_preview.dart';
-import 'prophet_hp_bar.dart';
+import 'flat_air_battle_section.dart';
+import 'flat_battle_header.dart';
+import 'sortie_map_progress.dart';
 import 'sortie_map_section.dart';
 
 class LiveBattleCard extends StatefulWidget {
@@ -70,6 +72,7 @@ class LiveBattleCard extends StatefulWidget {
 class _LiveBattleCardState extends State<LiveBattleCard>
     with PanelViewPreferencesHost {
   SortieMapSection? _cachedMapSection;
+  SortieMapBody? _cachedMapBody;
 
   @override
   void didUpdateWidget(covariant LiveBattleCard oldWidget) {
@@ -84,6 +87,53 @@ class _LiveBattleCardState extends State<LiveBattleCard>
   void _toggleMapExpanded() {
     final preferences = panelViewPreferences;
     preferences.battleMapExpanded = !preferences.battleMapExpanded;
+  }
+
+  String? _currentNodeLabel(LiveBattle? battle, SortieMapProgress progress) =>
+      battle != null &&
+          battle.context.mapAreaId == progress.mapAreaId &&
+          battle.context.mapInfoNo == progress.mapInfoNo &&
+          battle.context.node == progress.currentRouteId
+      ? battle.context.nodeDisplayLabel
+      : null;
+
+  /// The map split for a flat header that already names the node: its toggle
+  /// and, while expanded, the map to show under that header.
+  ({Widget toggle, Widget? body})? _buildHeaderMap(
+    LiveBattle battle, {
+    required bool expanded,
+  }) {
+    final progress = widget.controller.sortieMapProgress;
+    if (widget.collapsed ||
+        !widget.visibleSections.contains(BattlePredictionSection.sortieMap) ||
+        battle.context.practice ||
+        progress == null) {
+      _cachedMapBody = null;
+      return null;
+    }
+    final toggle = SortieMapToggle(
+      progress: progress,
+      expanded: expanded,
+      onToggleExpanded: _toggleMapExpanded,
+    );
+    if (!expanded) return (toggle: toggle, body: null);
+    final geometry = widget.controller.sortieMapGeometry;
+    final currentNodeLabel = _currentNodeLabel(battle, progress);
+    final cached = _cachedMapBody;
+    if (cached != null &&
+        identical(cached.progress, progress) &&
+        identical(cached.geometry, geometry) &&
+        cached.currentNodeLabel == currentNodeLabel) {
+      return (toggle: toggle, body: cached);
+    }
+    return (
+      toggle: toggle,
+      body: _cachedMapBody = SortieMapBody(
+        progress: progress,
+        geometry: geometry,
+        currentNodeLabel: currentNodeLabel,
+      ),
+    );
   }
 
   SortieMapSection? _buildMapSection(
@@ -104,13 +154,7 @@ class _LiveBattleCardState extends State<LiveBattleCard>
       return null;
     }
     final geometry = widget.controller.sortieMapGeometry;
-    final currentNodeLabel =
-        battle != null &&
-            battle.context.mapAreaId == progress.mapAreaId &&
-            battle.context.mapInfoNo == progress.mapInfoNo &&
-            battle.context.node == progress.currentRouteId
-        ? battle.context.nodeDisplayLabel
-        : null;
+    final currentNodeLabel = _currentNodeLabel(battle, progress);
     final cached = _cachedMapSection;
     if (cached != null &&
         identical(cached.progress, progress) &&
@@ -142,12 +186,18 @@ class _LiveBattleCardState extends State<LiveBattleCard>
       builder: (context, _) {
         final battle = widget.controller.current;
         final idle = battle == null || battle.friendShips.isEmpty;
+        // The flat header carries the map toggle on its own row.
+        final headerMap = flat && !idle
+            ? _buildHeaderMap(battle, expanded: preferences.battleMapExpanded)
+            : null;
         // Flat battle and navigation headers already name the current node.
-        final mapSection = _buildMapSection(
-          battle,
-          showCurrentNode: !flat || idle,
-          expanded: preferences.battleMapExpanded,
-        );
+        final mapSection = headerMap != null
+            ? null
+            : _buildMapSection(
+                battle,
+                showCurrentNode: !flat || idle,
+                expanded: preferences.battleMapExpanded,
+              );
         return DashboardCard(
           key: const Key('live-battle-card'),
           collapsedSummary: widget.collapsed
@@ -194,7 +244,22 @@ class _LiveBattleCardState extends State<LiveBattleCard>
                   SizedBox(height: flat ? flatSectionGap : 9),
                 ],
                 const _IdleBattleContent(),
-              ] else if (mode == BattlePanelMode.detailed)
+              ] else if (flat)
+                BattleShipDetailsHost(
+                  battle: battle,
+                  latestGameState: () => widget.controller.gameStateSnapshot,
+                  child: _FlatBattlePanel(
+                    battle: battle,
+                    gameState: widget.controller.gameStateSnapshot,
+                    damagePulseMode: widget.damagePulseMode,
+                    showLastFormationHint: widget.showLastFormationHint,
+                    detailed: mode == BattlePanelMode.detailed,
+                    mapSection: mapSection,
+                    mapToggle: headerMap?.toggle,
+                    mapBody: headerMap?.body,
+                  ),
+                )
+              else if (mode == BattlePanelMode.detailed)
                 DetailedBattlePanel(
                   battle: battle,
                   gameState: widget.controller.gameStateSnapshot,
@@ -348,127 +413,80 @@ class _CompactBattlePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phone = isPhoneDensity(context);
-    final flat = PanelStyleScope.isFlat(context);
     final navigation = battle.displayStage == BattleDisplayStage.navigation;
     if (navigation) {
-      final navigationHeader = Container(
-        key: const Key('battle-navigation-header'),
-        padding: flat
-            ? const EdgeInsets.symmetric(vertical: 2)
-            : const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-        decoration: flat
-            ? null
-            : BoxDecoration(
-                color: appColor(context, const Color(0xff10212e)),
-                borderRadius: BorderRadius.circular(7),
-              ),
-        child: flat
-            ? FlatNavigationHeader(
-                battle: battle,
-                showLastFormationHint: showLastFormationHint,
-              )
-            : Row(
-                children: [
-                  Icon(
-                    Icons.explore_outlined,
-                    size: 18,
-                    color: appColor(context, const Color(0xff70c7bc)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: BattleUiText(
-                      battle.context.forecastNodeLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: Wrap(
-                      spacing: 5,
-                      runSpacing: 4,
-                      alignment: WrapAlignment.end,
-                      children: navigationHeaderPills(
-                        battle,
-                        showLastFormationHint: showLastFormationHint,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-      );
       final raid = battle.landBaseRaid;
       final previewShips =
           battle.enemyPreviewShips ?? const <EnemyPreviewShip>[];
-      final friendlyFleets = NavigationFriendlyFleets(
-        battle: battle,
-        damagePulseMode: damagePulseMode,
-      );
-      Widget sections({required bool sideBySide}) => BattlePredictionSections(
-        order: sectionOrder,
-        visibleSections: visibleSections,
-        legacyEnemyPreviewPosition: enemyPreviewPosition,
-        sortieMap: mapSection,
-        nodeHeader: flat ? navigationHeader : null,
-        enemyPreview: previewShips.isNotEmpty && !sideBySide
-            ? OfficialEnemyPreview(
-                ships: previewShips,
-                combined: battle.enemyPreviewCombined,
-              )
-            : null,
-        predictionResult: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (raid != null) ...[
-              LandBaseRaidPanel(result: raid, compact: true),
-              SizedBox(height: flat ? flatSectionGap : 9),
-            ],
-            if (sideBySide)
-              Row(
-                key: const Key('navigation-side-by-side-fleets'),
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(child: friendlyFleets),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: OfficialEnemyPreview(
-                      ships: previewShips,
-                      besideShipRows: true,
-                    ),
-                  ),
-                ],
-              )
-            else
-              friendlyFleets,
-          ],
-        ),
-      );
-      // Four combined columns would not fit, so those stay stacked. The shared
-      // row lives in the prediction result, so hiding either section must keep
-      // the stacked layout or the other one would vanish or reappear with it.
-      final canShareRow =
-          flat &&
-          visibleSections.contains(BattlePredictionSection.enemyPreview) &&
-          visibleSections.contains(BattlePredictionSection.predictionResult) &&
-          previewShips.isNotEmpty &&
-          !battle.enemyPreviewCombined &&
-          battle.friendEscort.isEmpty;
       return Column(
         key: const Key('compact-battle-panel'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (!flat) ...[navigationHeader, const SizedBox(height: 7)],
-          if (canShareRow)
-            LayoutBuilder(
-              builder: (context, constraints) => sections(
-                sideBySide:
-                    constraints.maxWidth >= flatSideBySideFleetsMinWidth,
-              ),
-            )
-          else
-            sections(sideBySide: false),
+          Container(
+            key: const Key('battle-navigation-header'),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+            decoration: BoxDecoration(
+              color: appColor(context, const Color(0xff10212e)),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.explore_outlined,
+                  size: 18,
+                  color: appColor(context, const Color(0xff70c7bc)),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: BattleUiText(
+                    battle.context.forecastNodeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: Wrap(
+                    spacing: 5,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.end,
+                    children: navigationHeaderPills(
+                      battle,
+                      showLastFormationHint: showLastFormationHint,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 7),
+          BattlePredictionSections(
+            order: sectionOrder,
+            visibleSections: visibleSections,
+            legacyEnemyPreviewPosition: enemyPreviewPosition,
+            sortieMap: mapSection,
+            enemyPreview: previewShips.isNotEmpty
+                ? OfficialEnemyPreview(
+                    ships: previewShips,
+                    combined: battle.enemyPreviewCombined,
+                  )
+                : null,
+            predictionResult: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (raid != null) ...[
+                  LandBaseRaidPanel(result: raid, compact: true),
+                  const SizedBox(height: 9),
+                ],
+                NavigationFriendlyFleets(
+                  battle: battle,
+                  damagePulseMode: damagePulseMode,
+                ),
+              ],
+            ),
+          ),
         ],
       );
     }
@@ -481,24 +499,17 @@ class _CompactBattlePanel extends StatelessWidget {
           context,
         ).shipName(gameState.masterShips[id]?.name ?? 'ID: $id', shipId: id),
     ];
-    final dropEntries = <String>[
-      if (dropShipNames.isNotEmpty) l10n.dropLabel(dropShipNames.join('、')),
-    ];
-    final rawEnemyName = battle.enemyFleetName.isNotEmpty
-        ? battle.enemyFleetName
-        : '敌方舰队';
-    final enemyName = rawEnemyName;
     final enemyCombined =
-        battle.enemyEscort.isNotEmpty || rawEnemyName.contains('联合舰队');
-    // Flat shows the engagement on the formation line above the fleets.
-    final metaChips = _compactMetaChips(battle, includeEngagement: !flat);
+        battle.enemyEscort.isNotEmpty || battle.enemyFleetName.contains('联合舰队');
+    final metaChips = _compactMetaChips(battle, includeEngagement: true);
     final statusPills = <Widget>[
       for (final label in battle.context.nodeTypeLabels)
         NodeTypePill(label: label),
       if (battle.airSuperiority != null)
         AirSuperiorityPill(label: battle.airSuperiority!),
       for (final chip in metaChips) MetaChip(label: chip.$1, color: chip.$2),
-      for (final entry in dropEntries) DropPill(text: entry),
+      if (dropShipNames.isNotEmpty)
+        DropPill(text: l10n.dropLabel(dropShipNames.join('、'))),
     ];
 
     return Column(
@@ -515,8 +526,12 @@ class _CompactBattlePanel extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  if (!flat && battle.rank != BattleRank.unknown) ...<Widget>[
-                    _RankBadge(rank: battle.rank, phone: phone, flat: flat),
+                  if (battle.rank != BattleRank.unknown) ...<Widget>[
+                    BattleRankBadge(
+                      rank: battle.rank,
+                      size: phone ? 50 : 48,
+                      fontSize: phone ? 21 : 20,
+                    ),
                     const SizedBox(width: 11),
                   ],
                   Expanded(
@@ -525,14 +540,12 @@ class _CompactBattlePanel extends StatelessWidget {
                       children: [
                         AdaptiveBattleHeader(
                           nodeLabel: battle.context.forecastNodeLabel,
-                          nodeIcon: flat
-                              ? BattleNodeIcon(nodeContext: battle.context)
-                              : null,
-                          nodeFontSize: flat ? 12 : 16,
-                          enemyName: enemyName,
+                          enemyName: battle.enemyFleetName.isNotEmpty
+                              ? battle.enemyFleetName
+                              : '敌方舰队',
                           enemyNameIsFallback: battle.enemyFleetName.isEmpty,
                           enemyStyle: TextStyle(
-                            fontSize: flat ? 11 : (phone ? 13 : 14),
+                            fontSize: phone ? 13 : 14,
                             fontWeight: FontWeight.w600,
                             color: appColor(
                               context,
@@ -540,13 +553,7 @@ class _CompactBattlePanel extends StatelessWidget {
                             ),
                           ),
                         ),
-                        if (flat) ...<Widget>[
-                          const SizedBox(height: 2),
-                          BattleTagLine(
-                            battle: battle,
-                            metaLabels: [for (final chip in metaChips) chip.$1],
-                          ),
-                        ] else if (statusPills.isNotEmpty) ...<Widget>[
+                        if (statusPills.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 5),
                           Wrap(
                             spacing: 4,
@@ -554,29 +561,17 @@ class _CompactBattlePanel extends StatelessWidget {
                             children: statusPills,
                           ),
                         ],
-                        if (!flat && battle.rewardItems.isNotEmpty) ...<Widget>[
+                        if (battle.rewardItems.isNotEmpty) ...<Widget>[
                           const SizedBox(height: 4),
                           RewardItemsPill(items: battle.rewardItems),
                         ],
                       ],
                     ),
                   ),
-                  if (flat && battle.rank != BattleRank.unknown) ...<Widget>[
-                    const SizedBox(width: 8),
-                    _RankBadge(rank: battle.rank, phone: phone, flat: flat),
-                  ],
                 ],
               ),
-              if (flat)
-                BattleDropLine(
-                  dropEntries: dropEntries,
-                  rewardItems: battle.rewardItems,
-                ),
-              SizedBox(height: flat ? flatSectionGap : 8),
-              _CompactFleetGrid(
-                battle: battle,
-                damagePulseMode: damagePulseMode,
-              ),
+              const SizedBox(height: 8),
+              BattleFleetGrid(battle: battle, damagePulseMode: damagePulseMode),
             ],
           ),
         ),
@@ -585,486 +580,167 @@ class _CompactBattlePanel extends StatelessWidget {
   }
 }
 
-class _CompactFleetGrid extends StatelessWidget {
-  const _CompactFleetGrid({
+/// Flat layout shared by navigation, battle and both panel modes: one header
+/// row with the node, enemy fleet name and map toggle, then the formation line
+/// and the friend/enemy grid, so the panel keeps its shape when the battle
+/// starts or the mode switches. Detailed mode only adds ship names.
+class _FlatBattlePanel extends StatelessWidget {
+  const _FlatBattlePanel({
     required this.battle,
+    required this.gameState,
     required this.damagePulseMode,
+    required this.showLastFormationHint,
+    required this.detailed,
+    this.mapToggle,
+    this.mapBody,
+    this.mapSection,
   });
 
   final LiveBattle battle;
+  final GameState gameState;
   final DamagePulseFilter damagePulseMode;
+  final bool showLastFormationHint;
+  final bool detailed;
+  final Widget? mapToggle;
+  final Widget? mapBody;
+
+  /// Only when the toggle could not join the header.
+  final Widget? mapSection;
 
   @override
   Widget build(BuildContext context) {
-    final flat = PanelStyleScope.isFlat(context);
-    final friendCombined = battle.friendEscort.isNotEmpty;
-    final enemyCombined = battle.enemyEscort.isNotEmpty;
-    final mvpPositions = battle.mvpPositions;
-    final friendFormation = battle.friendFormation > 0
-        ? '（${formationLabel(battle.friendFormation)}）'
-        : '';
-    final enemyFormation = battle.enemyFormation > 0
-        ? '（${formationLabel(battle.enemyFormation)}）'
-        : '';
-    final friendColumns = <Widget>[];
-    final enemyColumns = <Widget>[];
-    if (friendCombined) {
-      friendColumns.add(
-        _CompactFleetColumn(
-          keyName: 'friend-main',
-          ships: battle.friendMain,
-          mvpPositions: mvpPositions,
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-      friendColumns.add(
-        _CompactFleetColumn(
-          keyName: 'friend-escort',
-          ships: battle.friendEscort,
-          mvpPositions: mvpPositions,
-          positionOffset: 6,
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-    } else {
-      friendColumns.add(
-        _CompactFleetColumn(
-          keyName: 'friend',
-          ships: battle.friendMain,
-          mvpPositions: mvpPositions,
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-    }
-    if (enemyCombined) {
-      enemyColumns.add(
-        _CompactFleetColumn(
-          keyName: 'enemy-escort',
-          ships: battle.enemyEscort,
-          mvpPositions: const <int>[],
-          positionOffset: 6,
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-      enemyColumns.add(
-        _CompactFleetColumn(
-          keyName: 'enemy-main',
-          ships: battle.enemyMain,
-          mvpPositions: const <int>[],
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-    } else {
-      enemyColumns.add(
-        _CompactFleetColumn(
-          keyName: 'enemy',
-          ships: battle.enemyMain,
-          mvpPositions: const <int>[],
-          damagePulseMode: damagePulseMode,
-        ),
-      );
-    }
-    Widget side(
-      String keyName,
-      String title,
-      Color color,
-      List<Widget> columns,
-    ) => Expanded(
-      flex: columns.length,
-      child: Container(
-        padding: flat ? EdgeInsets.zero : const EdgeInsets.fromLTRB(8, 6, 8, 6),
-        decoration: flat
-            ? null
-            : BoxDecoration(
-                color: appColor(context, const Color(0xff10212e)),
-                borderRadius: BorderRadius.circular(8),
-              ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            if (!flat) ...<Widget>[
-              _CompactFleetSideTitle(
-                keyName: keyName,
-                title: title,
-                color: appColor(context, color),
-              ),
-              const SizedBox(height: 4),
-            ],
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                for (
-                  var index = 0;
-                  index < columns.length;
-                  index++
-                ) ...<Widget>[
-                  if (index > 0) const SizedBox(width: 7),
-                  Expanded(child: columns[index]),
-                ],
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-    final grid = Row(
-      key: const Key('compact-fleet-grid'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        side(
-          'friend',
-          '我方舰队$friendFormation',
-          const Color(0xff70c7bc),
-          friendColumns,
-        ),
-        SizedBox(width: flat ? 6 : 7),
-        side(
-          'enemy',
-          '敌方舰队$enemyFormation',
-          const Color(0xffff8c78),
-          enemyColumns,
-        ),
-      ],
-    );
-    if (!flat) return grid;
+    final navigation = battle.displayStage == BattleDisplayStage.navigation;
     final strings = BattleDetailStrings.of(context);
-    final formationLine = _FlatFormationLine(
-      key: const Key('compact-formation-line'),
-      friend: battle.friendFormation > 0
-          ? strings.localize(formationLabel(battle.friendFormation))
-          : null,
-      engagement: battle.engagement > 0
-          ? strings.localize(engagementLabel(battle.engagement))
-          : null,
-      enemy: battle.enemyFormation > 0
-          ? strings.localize(formationLabel(battle.enemyFormation))
-          : null,
-    );
-    if (formationLine.isEmpty) return grid;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[formationLine, const SizedBox(height: 2), grid],
-    );
-  }
-}
-
-/// Replaces the two flat side titles: friend formation, engagement and enemy
-/// formation in one line, falling back to centered wrapping text rather than
-/// truncating any of them.
-class _FlatFormationLine extends StatelessWidget {
-  const _FlatFormationLine({
-    super.key,
-    required this.friend,
-    required this.engagement,
-    required this.enemy,
-  });
-
-  final String? friend;
-  final String? engagement;
-  final String? enemy;
-
-  bool get isEmpty => friend == null && engagement == null && enemy == null;
-
-  static const double _gap = 8;
-  static const TextStyle _baseStyle = TextStyle(
-    fontSize: 10.5,
-    fontWeight: FontWeight.w700,
-  );
-  static const TextStyle _friendStyle = TextStyle(color: Color(0xff70c7bc));
-  static const TextStyle _engagementStyle = TextStyle(color: Color(0xffdfe8ee));
-  static const TextStyle _enemyStyle = TextStyle(color: Color(0xffff8c78));
-
-  @override
-  Widget build(BuildContext context) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final locale = Localizations.maybeLocaleOf(context);
-    final textDirection = Directionality.of(context);
-    final measureStyle = DefaultTextStyle.of(context).style.merge(_baseStyle);
-    double widthOf(String? text) {
-      if (text == null) return 0;
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: measureStyle),
-        textDirection: textDirection,
-        textScaler: textScaler,
-        locale: locale,
-        maxLines: 1,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
-      return width;
-    }
-
-    Widget label(String? text, TextStyle style) => text == null
-        ? const SizedBox.shrink()
-        : Text(text, maxLines: 1, style: _baseStyle.merge(style));
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth;
-        final friendWidth = widthOf(friend);
-        final enemyWidth = widthOf(enemy);
-        if (engagement != null) {
-          // Equal side slots keep the engagement centered on the line even
-          // when one formation is missing or the two differ in width.
-          final side = (maxWidth - widthOf(engagement)) / 2 - _gap;
-          if (friendWidth <= side && enemyWidth <= side) {
-            return Row(
-              children: <Widget>[
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: label(friend, _friendStyle),
-                  ),
+    final l10n =
+        AppLocalizations.of(context) ??
+        lookupAppLocalizations(const Locale('zh'));
+    final confirmedName = battle.enemyFleetName;
+    final guessed =
+        confirmedName.isEmpty && battle.enemyFleetNameGuess.isNotEmpty;
+    final enemyName = confirmedName.isNotEmpty
+        ? confirmedName
+        : guessed
+        ? battle.enemyFleetNameGuess
+        : navigation
+        ? null
+        : strings.localize('敌方舰队');
+    final dayAir = detailed && !(battle.dayAir?.isEmpty ?? true)
+        ? battle.dayAir
+        : null;
+    final airExchange = FlatAirExchangeLine.hasContent(dayAir);
+    final details = <Widget>[];
+    if (navigation) {
+      details.add(FlatNavigationTagLine(battle: battle));
+    } else {
+      final dropShipNames = <String>[
+        for (final id in battle.effectiveDropShipMasterIds)
+          gameNames(
+            context,
+          ).shipName(gameState.masterShips[id]?.name ?? 'ID: $id', shipId: id),
+      ];
+      details
+        ..add(
+          BattleTagLine(
+            battle: battle,
+            extras: dayAir == null
+                ? const <String>[]
+                : flatAirExtras(context, report: dayAir),
+            extraWidgets: [
+              if (dayAir != null &&
+                  (dayAir.friendContactPlaneId > 0 ||
+                      dayAir.enemyContactPlaneId > 0))
+                ContactPlaneMarks(
+                  friendPlaneId: dayAir.friendContactPlaneId,
+                  enemyPlaneId: dayAir.enemyContactPlaneId,
+                  slotItems: gameState.masterSlotItems,
+                  night: false,
                 ),
-                const SizedBox(width: _gap),
-                label(engagement, _engagementStyle),
-                const SizedBox(width: _gap),
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: label(enemy, _enemyStyle),
-                  ),
-                ),
-              ],
-            );
-          }
-        } else if (friendWidth + _gap + enemyWidth <= maxWidth) {
-          return Row(
-            children: <Widget>[
-              label(friend, _friendStyle),
-              const Spacer(),
-              label(enemy, _enemyStyle),
             ],
-          );
-        }
-        final segments = <(String, TextStyle)>[
-          if (friend != null) (friend!, _friendStyle),
-          if (engagement != null) (engagement!, _engagementStyle),
-          if (enemy != null) (enemy!, _enemyStyle),
-        ];
-        return Text.rich(
-          appTextSpan(
-            context,
-            TextSpan(
-              style: _baseStyle,
-              children: <InlineSpan>[
-                for (var index = 0; index < segments.length; index++) ...[
-                  if (index > 0) flatSegmentSeparator,
-                  TextSpan(text: segments[index].$1, style: segments[index].$2),
-                ],
-              ],
-            ),
+            metaLabels: [
+              for (final chip in _compactMetaChips(
+                battle,
+                includeEngagement: false,
+              ))
+                // Day battle is the usual case; only the others are news.
+                if (chip.$1 != '昼战') chip.$1,
+            ],
           ),
-          textAlign: TextAlign.center,
+        )
+        ..add(
+          BattleDropLine(
+            dropEntries: [
+              if (dropShipNames.isNotEmpty)
+                l10n.dropLabel(dropShipNames.join('、')),
+            ],
+            rewardItems: battle.rewardItems,
+          ),
         );
-      },
-    );
-  }
-}
-
-class _CompactFleetSideTitle extends StatelessWidget {
-  const _CompactFleetSideTitle({
-    required this.keyName,
-    required this.title,
-    required this.color,
-  });
-
-  final String keyName;
-  final String title;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      key: Key('compact-fleet-side-title-$keyName'),
-      height: 14,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: BattleUiText(
-          title,
-          maxLines: 1,
-          softWrap: false,
-          style: appTextStyle(
-            context,
-            TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w800),
-          ),
-        ),
+    }
+    final header = FlatBattleHeader(
+      nodeIcon: BattleNodeIcon(nodeContext: battle.context),
+      nodeLabel: strings.localize(battle.context.forecastNodeLabel),
+      enemyName: enemyName,
+      enemyNameColor: flatEnemyNameColor(
+        guessed: guessed,
+        combined:
+            battle.enemyEscort.isNotEmpty ||
+            (enemyName?.contains('联合舰队') ?? false),
       ),
+      mapToggle: mapToggle,
+      mapBody: mapBody,
+      details: details,
+      rank: !navigation && battle.rank != BattleRank.unknown
+          ? battle.rank
+          : null,
     );
-  }
-}
-
-class _CompactFleetColumn extends StatelessWidget {
-  const _CompactFleetColumn({
-    required this.keyName,
-    required this.ships,
-    required this.mvpPositions,
-    required this.damagePulseMode,
-    this.positionOffset = 0,
-  });
-
-  final String keyName;
-  final List<BattleShipSnapshot> ships;
-  final List<int> mvpPositions;
-  final DamagePulseFilter damagePulseMode;
-  final int positionOffset;
-
-  @override
-  Widget build(BuildContext context) {
+    final night = detailed && !(battle.night?.isEmpty ?? true)
+        ? battle.night
+        : null;
     return Column(
-      key: Key('compact-fleet-col-$keyName'),
+      key: Key(detailed ? 'detailed-battle-panel' : 'compact-battle-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (var index = 0; index < ships.length; index++)
-          BattleShipDetailsTap(
-            ship: ships[index],
-            child: _CompactBarRow(
-              ship: ships[index],
-              keyName: keyName,
-              index: index,
-              isMvp: mvpPositions.contains(index + positionOffset),
-              damagePulseMode: damagePulseMode,
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _CompactBarRow extends StatelessWidget {
-  const _CompactBarRow({
-    required this.ship,
-    required this.keyName,
-    required this.index,
-    required this.isMvp,
-    required this.damagePulseMode,
-  });
-
-  final BattleShipSnapshot ship;
-  final String keyName;
-  final int index;
-  final bool isMvp;
-  final DamagePulseFilter damagePulseMode;
-
-  @override
-  Widget build(BuildContext context) {
-    final flat = PanelStyleScope.isFlat(context);
-    final isEscaped = ship.isEscaped;
-    final ratio = ship.maxHp <= 0
-        ? 0.0
-        : (ship.currentHp / ship.maxHp).clamp(0.0, 1.0);
-    final isZeroHp = ship.currentHp <= 0;
-    final hpValueColor = isEscaped
-        ? yahagiStatusZeroHp
-        : shipHpValueColor(ratio, isZeroHp: isZeroHp);
-    final hpBarColor = isEscaped
-        ? yahagiStatusZeroHp
-        : shipHpBarColor(ratio, isZeroHp: isZeroHp);
-    final hpText = isEscaped
-        ? '${ship.currentHp} / ${ship.maxHp} (退避)'
-        : (ship.damageReceived > 0
-              ? '${ship.currentHp} / ${ship.maxHp} (-${ship.damageReceived})'
-              : '${ship.currentHp} / ${ship.maxHp}');
-
-    Widget hpContent({double opacity = 1, bool pulsing = false}) {
-      if (isEscaped) {
-        return Align(
-          alignment: Alignment.centerLeft,
-          child: BattleUiText(
-            '退避',
-            style: appTextStyle(
-              context,
-              TextStyle(
-                color: Color(0xff8197a5),
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        );
-      }
-      final hpNumber = Opacity(
-        key: pulsing ? Key('compact-damage-hp-number-$keyName-$index') : null,
-        opacity: opacity,
-        child: Text(
-          hpText,
-          style: appTextStyle(
-            context,
-            TextStyle(
-              color: hpValueColor,
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-      );
-      final hpBar = Opacity(
-        key: pulsing ? Key('compact-damage-hp-bar-$keyName-$index') : null,
-        opacity: opacity,
-        child: ProphetHpBar(
-          value: ratio,
-          color: appColor(context, hpBarColor),
-          backgroundColor: appColor(context, const Color(0xff263e4d)),
-          height: flat ? 4 : 6,
-        ),
-      );
-      final content = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                hpNumber,
-                if (isMvp) ...<Widget>[
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.emoji_events_rounded,
-                    key: Key('compact-mvp-$keyName-$index'),
-                    size: 9,
-                    color: appColor(context, Color(0xffffd65c)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
-          hpBar,
+        if (mapSection case final section?) ...[
+          section,
+          const SizedBox(height: flatSectionGap),
         ],
-      );
-      return pulsing
-          ? KeyedSubtree(
-              key: Key('compact-damage-hp-pulse-$keyName-$index'),
-              child: content,
-            )
-          : content;
-    }
-
-    final shouldPulse =
-        !isEscaped &&
-        ship.currentHp > 0 &&
-        ship.maxHp > 0 &&
-        ship.currentHp * 4 <= ship.maxHp * 3;
-    return Padding(
-      key: Key('compact-bar-$keyName-$index'),
-      padding: flat
-          ? const EdgeInsets.symmetric(vertical: 1)
-          : const EdgeInsets.fromLTRB(6, 3, 6, 3),
-      child: shouldPulse
-          ? DamagePulseBuilder(
-              currentHp: ship.currentHp,
-              maxHp: ship.maxHp,
-              filter: damagePulseMode,
-              normalColor: hpBarColor,
-              builder: (context, spec, phase) => hpContent(
-                opacity:
-                    spec.minFrameOpacity + phase * (1 - spec.minFrameOpacity),
-                pulsing: true,
-              ),
-            )
-          : hpContent(),
+        KeyedSubtree(
+          key: Key(
+            navigation ? 'battle-navigation-header' : 'battle-result-header',
+          ),
+          child: header,
+        ),
+        if (navigation && battle.landBaseRaid != null) ...[
+          const SizedBox(height: flatSectionGap),
+          LandBaseRaidPanel(result: battle.landBaseRaid!, compact: true),
+        ],
+        if (airExchange) ...[
+          const SizedBox(height: flatSectionGap),
+          FlatAirExchangeLine(report: dayAir!),
+        ],
+        const SizedBox(height: flatSectionGap),
+        BattleFleetGrid(
+          battle: battle,
+          damagePulseMode: damagePulseMode,
+          lastFormation: showLastFormationHint ? battle.lastFormation : null,
+          showShipNames: detailed,
+        ),
+        if (FlatAirBattleSection.hasContent(dayAir)) ...[
+          const SizedBox(height: flatSectionGap),
+          FlatAirBattleSection(report: dayAir!),
+        ],
+        if (night != null) ...[
+          const SizedBox(height: flatSectionGap),
+          FlatNightBattleSection(
+            report: night,
+            friendMain: battle.friendMain,
+            friendEscort: battle.friendEscort,
+            enemyMain: battle.enemyMain,
+            enemyEscort: battle.enemyEscort,
+            slotItems: gameState.masterSlotItems,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -1214,27 +890,6 @@ class _StatusBadge extends StatelessWidget {
       color: foreground,
       background: background,
       label: (style) => BattleUiText(label, style: style),
-    );
-  }
-}
-
-class _RankBadge extends StatelessWidget {
-  const _RankBadge({
-    required this.rank,
-    required this.phone,
-    required this.flat,
-  });
-
-  final BattleRank rank;
-  final bool phone;
-  final bool flat;
-
-  @override
-  Widget build(BuildContext context) {
-    return BattleRankBadge(
-      rank: rank,
-      size: flat ? 28 : (phone ? 50 : 48),
-      fontSize: flat ? 12 : (phone ? 21 : 20),
     );
   }
 }

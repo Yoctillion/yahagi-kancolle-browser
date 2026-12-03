@@ -1,4 +1,5 @@
 import '../game_state/game_state.dart';
+import 'battle_air_report.dart';
 import 'battle_detail_models.dart';
 import 'battle_ship_details.dart';
 
@@ -46,6 +47,8 @@ const _unsetNodeTypeOverride = Object();
 const _unsetLandBaseRaid = Object();
 const _unsetEnemyPreviewShips = Object();
 const _unsetLastFormation = Object();
+const _unsetDayAir = Object();
+const _unsetNight = Object();
 
 enum BattleRank {
   ss('SS'),
@@ -431,6 +434,7 @@ class LiveBattle {
     this.enemyFormation = 0,
     this.engagement = 0,
     this.enemyFleetName = '',
+    this.enemyFleetNameGuess = '',
     this.mvpPositions = const <int>[],
     this.dropShipMasterId,
     this.dropShipMasterIds = const <int>[],
@@ -443,6 +447,8 @@ class LiveBattle {
     this.enemyPreviewShips,
     this.enemyPreviewCombined = false,
     this.lastFormation,
+    this.dayAir,
+    this.night,
   });
 
   final BattleContext context;
@@ -458,6 +464,10 @@ class LiveBattle {
   final int enemyFormation;
   final int engagement;
   final String enemyFleetName;
+
+  /// A name remembered from an earlier result at this node, shown until the
+  /// battle result names the fleet.
+  final String enemyFleetNameGuess;
   final List<int> mvpPositions;
   final int? dropShipMasterId;
   final List<int> dropShipMasterIds;
@@ -474,6 +484,8 @@ class LiveBattle {
   final List<EnemyPreviewShip>? enemyPreviewShips;
   final bool enemyPreviewCombined;
   final int? lastFormation;
+  final DayAirReport? dayAir;
+  final NightReport? night;
 
   List<BattleShipSnapshot> get friendShips =>
       List.unmodifiable(<BattleShipSnapshot>[...friendMain, ...friendEscort]);
@@ -505,6 +517,7 @@ class LiveBattle {
     int? enemyFormation,
     int? engagement,
     String? enemyFleetName,
+    String? enemyFleetNameGuess,
     List<int>? mvpPositions,
     int? dropShipMasterId,
     List<int>? dropShipMasterIds,
@@ -517,6 +530,8 @@ class LiveBattle {
     Object? enemyPreviewShips = _unsetEnemyPreviewShips,
     bool? enemyPreviewCombined,
     Object? lastFormation = _unsetLastFormation,
+    Object? dayAir = _unsetDayAir,
+    Object? night = _unsetNight,
   }) {
     return LiveBattle(
       context: context ?? this.context,
@@ -532,6 +547,7 @@ class LiveBattle {
       enemyFormation: enemyFormation ?? this.enemyFormation,
       engagement: engagement ?? this.engagement,
       enemyFleetName: enemyFleetName ?? this.enemyFleetName,
+      enemyFleetNameGuess: enemyFleetNameGuess ?? this.enemyFleetNameGuess,
       mvpPositions: mvpPositions ?? this.mvpPositions,
       dropShipMasterId: dropShipMasterId ?? this.dropShipMasterId,
       dropShipMasterIds: dropShipMasterIds ?? this.dropShipMasterIds,
@@ -550,6 +566,10 @@ class LiveBattle {
       lastFormation: identical(lastFormation, _unsetLastFormation)
           ? this.lastFormation
           : lastFormation as int?,
+      dayAir: identical(dayAir, _unsetDayAir)
+          ? this.dayAir
+          : dayAir as DayAirReport?,
+      night: identical(night, _unsetNight) ? this.night : night as NightReport?,
     );
   }
 }
