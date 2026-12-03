@@ -23,6 +23,7 @@ import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/dashboard_display_mode.dart';
 import 'package:yahagi_kancolle_browser/src/settings/display_mode_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/display_mode_store.dart';
+import 'package:yahagi_kancolle_browser/src/settings/panel_view_preferences.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/network_settings_controller.dart';
@@ -190,6 +191,9 @@ void main() {
           battleController: battle,
           audioController: audio,
           toolbarController: toolbar,
+          // The shipped app always installs the shared view toggles; without
+          // them each card rebuild would fall back to a fresh panel mode.
+          panelViewPreferences: PanelViewPreferences(),
           gameSurface: const SizedBox(),
         ),
       );
