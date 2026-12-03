@@ -2,32 +2,44 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
+import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/audio/game_audio_controller.dart';
 import 'package:yahagi_kancolle_browser/src/audio/game_audio_port.dart';
 import 'package:yahagi_kancolle_browser/src/audio/game_audio_store.dart';
+import 'package:yahagi_kancolle_browser/src/battle/battle_damage_alert.dart';
 import 'package:yahagi_kancolle_browser/src/bridge/captured_api_event.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_browser_controller.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_frame_reload_port.dart';
+import 'package:yahagi_kancolle_browser/src/browser/game_surface_input_guard.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_launch_config.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_load_event.dart';
+import 'package:yahagi_kancolle_browser/src/browser/game_startup_activity.dart';
+import 'package:yahagi_kancolle_browser/src/settings/game_startup_check_settings.dart';
 import 'package:yahagi_kancolle_browser/src/browser/network_proxy_channel.dart';
 import 'package:yahagi_kancolle_browser/src/browser/origin_cookie_manager_port.dart';
 import 'package:yahagi_kancolle_browser/src/browser/native_game_surface_slot.dart';
 import 'package:yahagi_kancolle_browser/src/browser/native_game_surface_preview.dart';
+import 'package:yahagi_kancolle_browser/src/browser/native_game_startup_card_port.dart';
 import 'package:yahagi_kancolle_browser/src/browser/native_game_webview_contract.dart';
 import 'package:yahagi_kancolle_browser/src/browser/native_game_webview_port.dart';
 import 'package:yahagi_kancolle_browser/src/capture/capture_mode.dart';
 import 'package:yahagi_kancolle_browser/src/capture/android_game_capture_port.dart';
 import 'package:yahagi_kancolle_browser/src/capture/capture_mode_controller.dart';
 import 'package:yahagi_kancolle_browser/src/capture/capture_mode_store.dart';
+import 'package:yahagi_kancolle_browser/src/capture/battle_result_warning_overlay.dart';
 import 'package:yahagi_kancolle_browser/src/capture/game_capture_controller.dart';
 import 'package:yahagi_kancolle_browser/src/capture/game_capture_port.dart';
 import 'package:yahagi_kancolle_browser/src/game_webview.dart';
+import 'package:yahagi_kancolle_browser/src/game_state/combat_state.dart';
+import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/native_activity_game_surface.dart';
 import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
 import 'package:yahagi_kancolle_browser/src/browser/game_toolbar_controller.dart';
@@ -35,6 +47,10 @@ import 'package:yahagi_kancolle_browser/src/browser/game_frame_rate_runtime_cont
 import 'package:yahagi_kancolle_browser/src/settings/game_frame_rate_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/network_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/network_settings_store.dart';
+import 'package:yahagi_kancolle_browser/src/settings/safety_settings_controller.dart';
+import 'package:yahagi_kancolle_browser/src/settings/safety_settings_store.dart';
+
+import 'fixtures/kcsapi_fixtures.dart';
 
 void main() {
   for (final mode in GameFrameRateMode.values) {
@@ -521,6 +537,223 @@ void main() {
     expect(find.byKey(const Key('native-game-surface-error')), findsOneWidget);
   });
 
+  testWidgets(
+    'startup check off uses legacy readiness without request polling',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        GameStartupCheckSettingsController.preferenceKey: false,
+      });
+      final settings = await GameStartupCheckSettingsController.load();
+      addTearDown(settings.dispose);
+      final cardPort = _CardNativePort();
+      final activity = _FakeStartupActivityPort();
+      final fixture = _SurfaceFixture(testPort: cardPort);
+      _addLoadingTearDown(tester, fixture);
+      await fixture.pump(
+        tester,
+        startupActivityPort: activity,
+        gameStartupCheckSettingsController: settings,
+      );
+      await _pumpUntil(
+        tester,
+        () => cardPort.calls.any((call) => call.startsWith('load:')),
+      );
+      const url = 'https://play.games.dmm.com/game/kancolle';
+      cardPort.addEvent(_event('pageStarted', generationId: 7, url: url));
+      cardPort.addEvent(
+        _event('pageProgress', generationId: 7, url: url, progress: 62),
+      );
+      await tester.pump(const Duration(seconds: 21));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(cardPort.cards, isEmpty);
+      expect(activity.reads, 0);
+      expect(cardPort.calls, isNot(contains('visible:true')));
+      cardPort.addEvent(
+        _event(
+          'resourceError',
+          generationId: 7,
+          errorCode: 503,
+          description: '',
+          resourceKind: 'gadget',
+        ),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      cardPort.addEvent(
+        _event('presentationChanged', generationId: 7, isGame: true),
+      );
+      cardPort.addEvent(_event('pageFinished', generationId: 7, url: url));
+      await _pumpUntil(tester, () => cardPort.calls.contains('visible:true'));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(activity.reads, 0);
+    },
+  );
+
+  testWidgets(
+    'native WebView draws during startup and the passive card follows requests',
+    (tester) async {
+      final cardPort = _CardNativePort();
+      final activity = _FakeStartupActivityPort();
+      final fixture = _SurfaceFixture(testPort: cardPort);
+      _addLoadingTearDown(tester, fixture);
+      final events = <GameLoadEvent>[];
+      await fixture.pump(
+        tester,
+        startupActivityPort: activity,
+        onLoadEvent: events.add,
+      );
+      await _pumpUntil(
+        tester,
+        () => cardPort.calls.any((call) => call.startsWith('load:')),
+      );
+      const url = 'https://play.games.dmm.com/game/kancolle';
+      cardPort.addEvent(_event('pageStarted', generationId: 7, url: url));
+      await tester.pump();
+      expect(cardPort.calls, contains('visible:true'));
+      expect(
+        events.where((event) => event.phase == GameLoadPhase.visible),
+        isEmpty,
+      );
+      expect(cardPort.cards.whereType<NativeGameStartupCardData>(), isEmpty);
+      activity.value = const GameStartupActivitySnapshot(
+        navigationId: 1,
+        requestCount: 6,
+        gameResources: true,
+        gameApi: false,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(cardPort.cards.last?.requests, contains('6'));
+      activity.value = const GameStartupActivitySnapshot(
+        navigationId: 1,
+        requestCount: 7,
+        gameResources: true,
+        gameApi: true,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(cardPort.cards.last, isNull);
+      expect(
+        cardPort.calls.lastWhere((call) => call.startsWith('visible:')),
+        'visible:true',
+      );
+      await tester.pump(const Duration(seconds: 46));
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      cardPort.addEvent(
+        _event('presentationChanged', generationId: 7, isGame: true),
+      );
+      cardPort.addEvent(_event('pageFinished', generationId: 7, url: url));
+      await _pumpUntil(
+        tester,
+        () => events.any((event) => event.phase == GameLoadPhase.visible),
+      );
+      expect(
+        await fixture.browserController.reloadGameFrame(),
+        GameFrameReloadResult.reloaded,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(
+        cardPort.cards.last,
+        isNotNull,
+        reason: 'The old API snapshot must not end the new load.',
+      );
+      activity.value = const GameStartupActivitySnapshot(
+        navigationId: 2,
+        requestCount: 3,
+        gameResources: true,
+        gameApi: false,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      expect(cardPort.cards.last?.requests, contains('3'));
+    },
+  );
+
+  testWidgets('native startup reports the page percent then pauses cleanly', (
+    tester,
+  ) async {
+    final fixture = _SurfaceFixture();
+    _addLoadingTearDown(tester, fixture);
+    await fixture.pump(tester);
+    await _pumpUntil(
+      tester,
+      () => fixture.port.calls.any((call) => call.startsWith('load:')),
+    );
+    const url = 'https://ooi.moe/';
+    fixture.port.addEvent(_event('pageStarted', generationId: 7, url: url));
+    fixture.port.addEvent(
+      _event('pageProgress', generationId: 7, url: url, progress: 62),
+    );
+    await tester.pump();
+    expect(find.text('62%'), findsOneWidget);
+    fixture.port.addEvent(
+      _event('pageProgress', generationId: 6, url: url, progress: 95),
+    );
+    fixture.port.addEvent(
+      _event(
+        'pageProgress',
+        generationId: 7,
+        url: 'https://accounts.dmm.com/service/login',
+        progress: 98,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('62%'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 21));
+    final stalled = lookupAppLocalizations(
+      const Locale('zh'),
+    ).gameStartupStalled;
+    expect(find.text(stalled), findsOneWidget);
+    fixture.port.addEvent(
+      _event('pageProgress', generationId: 7, url: url, progress: 81),
+    );
+    await tester.pump();
+    expect(find.text(stalled), findsNothing);
+    expect(find.text('81%'), findsOneWidget);
+  });
+
+  testWidgets('native startup names the failed local HTTP proxy', (
+    tester,
+  ) async {
+    final fixture = _SurfaceFixture();
+    _addLoadingTearDown(tester, fixture);
+    fixture.networkSettingsController.settingsValue = const NetworkSettings(
+      mode: NetworkMode.httpProxy,
+      host: '127.0.0.1',
+      port: 8080,
+    );
+    fixture.orchestrator.networkResult = const GameSurfaceNetworkResult(
+      success: false,
+      code: 'local_http_proxy_unreachable',
+      message: 'failed to connect',
+      host: '127.0.0.1:8080',
+    );
+    await fixture.pump(tester);
+    await _pumpUntil(
+      tester,
+      () => find.text('无法连接 http本地代理').evaluate().isNotEmpty,
+    );
+    expect(find.text('127.0.0.1:8080'), findsOneWidget);
+    expect(find.textContaining('Kanxy'), findsNothing);
+    expect(
+      fixture.port.calls.where((call) => call.startsWith('load:')),
+      isEmpty,
+    );
+    fixture.orchestrator.networkResult =
+        const GameSurfaceNetworkResult.success();
+    await tester.tap(
+      find.byKey(const Key('native-game-surface-network-retry')),
+    );
+    await _pumpUntil(
+      tester,
+      () => fixture.port.calls.any((call) => call.startsWith('load:')),
+    );
+    expect(find.text('无法连接 http本地代理'), findsNothing);
+  });
+
   testWidgets('native main frame failure exposes a page retry', (tester) async {
     final fixture = _SurfaceFixture();
     _addLoadingTearDown(tester, fixture);
@@ -541,6 +774,78 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'native Gadget error can be closed to reveal the current game page',
+    (tester) async {
+      final fixture = _SurfaceFixture();
+      _addLoadingTearDown(tester, fixture);
+      await fixture.pump(tester);
+      await _pumpUntil(
+        tester,
+        () => fixture.port.calls.any((call) => call.startsWith('load:')),
+      );
+      const url = 'https://play.games.dmm.com/game/kancolle';
+      fixture.port.addEvent(_event('pageStarted', generationId: 7, url: url));
+      fixture.port.addEvent(
+        _event(
+          'presentationChanged',
+          generationId: 7,
+          isGame: true,
+          state: 'game',
+        ),
+      );
+      fixture.port.addEvent(_event('pageFinished', generationId: 7, url: url));
+      await _pumpUntil(tester, () => fixture.port.calls.last == 'visible:true');
+      fixture.port.addEvent(
+        _event(
+          'resourceError',
+          generationId: 7,
+          errorCode: 503,
+          description: '',
+          resourceKind: 'gadget',
+        ),
+      );
+      await tester.pump();
+      expect(find.text('HTTP 503'), findsOneWidget);
+      expect(find.text('w00g.kancolle-server.com'), findsOneWidget);
+      expect(
+        find.byKey(const Key('native-game-surface-page-reload')),
+        findsOneWidget,
+      );
+
+      await _pumpUntil(
+        tester,
+        () => fixture.port.calls.last == 'visible:false',
+      );
+      fixture.port.calls.clear();
+      await tester.tap(find.byKey(const Key('game-startup-close')));
+      await _pumpUntil(
+        tester,
+        () => fixture.port.calls.contains('visible:true'),
+      );
+      await tester.pump();
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      expect(fixture.browserController.loadState, GamePageLoadState.failed);
+      expect(fixture.port.calls, isNot(contains('reload')));
+
+      fixture.port.addEvent(_event('pageStarted', generationId: 7, url: url));
+      fixture.port.addEvent(
+        _event(
+          'mainFrameError',
+          generationId: 7,
+          errorCode: -2,
+          description: 'network failed',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.byKey(const Key('native-game-surface-error')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('game-startup-close')), findsOneWidget);
+    },
+  );
 
   testWidgets('late native network reload reply cannot hide a ready page', (
     tester,
@@ -751,6 +1056,282 @@ void main() {
     },
   );
 
+  for (final previousPreview in ['none', 'pending', 'ready']) {
+    testWidgets(
+      'immediate safety route discards native preview with previous=$previousPreview',
+      (tester) async {
+        final fixture = _SurfaceFixture();
+        final pending = Completer<Uint8List>();
+        addTearDown(() async {
+          if (!pending.isCompleted) pending.complete(_previewBytes());
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          await fixture.dispose();
+        });
+        await fixture.pump(tester);
+        await _pumpUntil(
+          tester,
+          () => fixture.port.calls.any((call) => call.startsWith('load:')),
+        );
+        fixture.port.addEvent(
+          _event('pageStarted', generationId: 7, url: 'https://game.example/'),
+        );
+        fixture.port.addEvent(
+          _event('pageFinished', generationId: 7, url: 'https://game.example/'),
+        );
+        await _pumpUntil(
+          tester,
+          () => fixture.port.calls.contains('visible:true'),
+        );
+        fixture.port.calls.clear();
+        if (previousPreview == 'pending') {
+          fixture.previewPort.pendingResponse = pending;
+        }
+        if (previousPreview != 'none') {
+          unawaited(
+            fixture.navigatorKey.currentState!.push<void>(
+              RawDialogRoute<void>(
+                pageBuilder: (_, _, _) => const Text('ordinary popup'),
+                barrierLabel: 'ordinary',
+                barrierColor: Colors.black54,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(fixture.previewPort.calls, 1);
+        }
+        final preview = find.byKey(
+          const Key('native-game-surface-popup-preview'),
+        );
+        if (previousPreview == 'ready') expect(preview, findsOneWidget);
+
+        unawaited(
+          fixture.navigatorKey.currentState!.push<void>(
+            _ImmediateNativeSafetyRoute(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(fixture.port.calls, contains('visible:false'));
+        expect(
+          fixture.port.calls.lastWhere((call) => call.startsWith('visible:')),
+          'visible:false',
+        );
+        expect(fixture.previewPort.calls, previousPreview == 'none' ? 0 : 1);
+        expect(preview, findsNothing);
+
+        if (previousPreview == 'pending') {
+          pending.complete(_previewBytes());
+          await tester.pumpAndSettle();
+          expect(
+            preview,
+            findsNothing,
+            reason: 'old preview completion must remain discarded',
+          );
+        }
+        fixture.navigatorKey.currentState!.pop();
+        await tester.pumpAndSettle();
+        if (previousPreview != 'none') {
+          expect(
+            fixture.port.calls.lastWhere((call) => call.startsWith('visible:')),
+            'visible:false',
+          );
+          fixture.navigatorKey.currentState!.pop();
+          await tester.pumpAndSettle();
+        }
+        expect(
+          fixture.port.calls.lastWhere((call) => call.startsWith('visible:')),
+          'visible:true',
+        );
+        expect(preview, findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final scenario in [
+    (button: 'acknowledgeAdvanceWarning', method: 'acknowledge', fails: false),
+    (button: 'muteCurrentSortieWarning', method: 'mute', fails: false),
+    (button: 'advanceWarningReloadGame', method: 'reload', fails: false),
+    (
+      button: 'advanceWarningReloadFrame',
+      method: 'reloadGameFrame',
+      fails: false,
+    ),
+    (button: 'advanceWarningReloadGame', method: 'reload', fails: true),
+  ]) {
+    testWidgets(
+      'warning refresh restores the native surface via ${scenario.method} failure=${scenario.fails}',
+      (tester) async {
+        final fixture = _SurfaceFixture();
+        final account = AccountSession(initialMemberId: 1001);
+        final capture = GameCaptureController();
+        final capturePort = _ScriptRecordingCapturePort();
+        await capture.attach(capturePort, enabled: true);
+        final settings = await SafetySettingsController.load(
+          MemorySafetySettingsStore(),
+        );
+        await settings.setBattleWarningMode(BattleWarningMode.confirm);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          settings.dispose();
+          capture.dispose();
+          capturePort.dispose();
+          account.dispose();
+          await fixture.dispose();
+        });
+        await fixture.pump(
+          tester,
+          wrapSurface: (child) => BattleResultWarningOverlay(
+            accountSession: account,
+            gameCaptureController: capture,
+            loadSafetyState: () async => const GameState(
+              memberId: 1001,
+              hasEquipmentInventory: true,
+              ships: {
+                101: OwnedShip(
+                  id: 101,
+                  masterId: 1,
+                  level: 99,
+                  currentHp: 20,
+                  maxHp: 20,
+                ),
+                102: OwnedShip(
+                  id: 102,
+                  masterId: 2,
+                  level: 99,
+                  currentHp: 2,
+                  maxHp: 20,
+                ),
+              },
+              fleets: [
+                Fleet(id: 1, name: '第一舰队', shipIds: [101, 102]),
+              ],
+              combatState: CombatState(sortieFleetId: 1, isActive: true),
+            ),
+            safetySettingsController: settings,
+            damageAlertPort: const _NoopWarningDamageAlerts(),
+            onReloadGame: fixture.browserController.reload,
+            onReloadGameFrame: () async {
+              final result = await fixture.browserController.reloadGameFrame();
+              if (result != GameFrameReloadResult.reloaded) {
+                throw StateError('Game frame refresh unavailable');
+              }
+            },
+            child: child,
+          ),
+        );
+        await _pumpUntil(
+          tester,
+          () => fixture.port.calls.any((call) => call.startsWith('load:')),
+        );
+        fixture.port.addEvent(
+          _event('pageStarted', generationId: 7, url: 'https://game.example/'),
+        );
+        fixture.port.addEvent(
+          _event('pageFinished', generationId: 7, url: 'https://game.example/'),
+        );
+        await _pumpUntil(
+          tester,
+          () => fixture.port.calls.last == 'visible:true',
+        );
+
+        capturePort._events.add(
+          kcsapiEvent('/kcsapi/api_req_map/next', const {}),
+        );
+        await tester.pumpAndSettle();
+        final preview = find.byKey(
+          const Key('native-game-surface-popup-preview'),
+        );
+        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(preview, findsNothing);
+        expect(fixture.previewPort.calls, 0);
+        expect(fixture.port.calls.last, 'visible:false');
+        fixture.port.calls.clear();
+
+        if (scenario.method == 'acknowledge' || scenario.method == 'mute') {
+          await tester.tap(find.byKey(Key(scenario.button)));
+          await tester.pumpAndSettle();
+          expect(fixture.port.calls, isNot(contains('reload')));
+          expect(fixture.port.calls, isNot(contains('reloadGameFrame')));
+        } else if (scenario.fails) {
+          fixture.port.reloadFailure = StateError('refresh unavailable');
+          await tester.tap(find.byKey(Key(scenario.button)));
+          await tester.pumpAndSettle();
+          expect(
+            fixture.port.calls.where((call) => call == 'reload'),
+            hasLength(1),
+          );
+          expect(find.byType(AlertDialog), findsOneWidget);
+          expect(preview, findsNothing);
+          expect(fixture.port.calls, isNot(contains('visible:true')));
+          await tester.tap(find.byKey(const Key('acknowledgeAdvanceWarning')));
+          await tester.pumpAndSettle();
+        } else {
+          final reveal = Completer<void>();
+          fixture.port.visibilityCompleters.add(reveal);
+          await tester.tap(find.byKey(Key(scenario.button)));
+          await tester.pump();
+          expect(
+            fixture.port.calls.where((call) => call == scenario.method),
+            hasLength(1),
+          );
+          expect(fixture.port.calls, isNot(contains('visible:true')));
+          expect(
+            find.byKey(const Key('game-safety-input-guard')),
+            findsOneWidget,
+          );
+          expect(preview, findsNothing);
+          await tester.pump(
+            GameSurfaceInputGuardRoute.protectionDuration +
+                const Duration(milliseconds: 1),
+          );
+          await _pumpUntil(
+            tester,
+            () => fixture.port.calls.contains('visible:true'),
+          );
+          expect(fixture.port.calls, contains('visible:true'));
+          expect(preview, findsNothing);
+
+          // Navigation may start while popup restoration still awaits native visibility.
+          fixture.port.addEvent(
+            _event(
+              'pageStarted',
+              generationId: 7,
+              url: 'https://game.example/',
+            ),
+          );
+          await tester.pump();
+          reveal.complete();
+          await _pumpUntil(
+            tester,
+            () => fixture.port.calls.last == 'visible:false',
+          );
+          fixture.port.addEvent(
+            _event(
+              'pageFinished',
+              generationId: 7,
+              url: 'https://game.example/',
+            ),
+          );
+          await _pumpUntil(
+            tester,
+            () => fixture.port.calls.last == 'visible:true',
+          );
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(preview, findsNothing);
+        expect(
+          fixture.port.calls.where((call) => call.startsWith('visible:')).last,
+          'visible:true',
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test(
     'method-channel native port configures frame bridge before navigation',
     () async {
@@ -815,6 +1396,215 @@ void main() {
     );
   });
 
+  testWidgets(
+    'native create can take three seconds without using cleanup deadline',
+    (tester) async {
+      final fixture = _SurfaceFixture();
+      final creation = Completer<int>();
+      fixture.port.createCompleter = creation;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!creation.isCompleted) {
+          creation.complete(7);
+        }
+        await tester.pump();
+        await fixture.dispose();
+      });
+      await fixture.pump(tester);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      expect(fixture.orchestrator.applyNetworkCalls, 0);
+      creation.complete(7);
+      for (var index = 0; index < 5; index++) {
+        await tester.pump();
+      }
+      expect(fixture.orchestrator.applyNetworkCalls, 1);
+      expect(fixture.browserController.hasAttachedPort, isTrue);
+      expect(
+        fixture.port.calls.where((call) => call.startsWith('load:')),
+        hasLength(1),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'native create has its own thirty second deadline and retires once',
+    (tester) async {
+      final fixture = _SurfaceFixture();
+      final creation = Completer<int>();
+      fixture.port.createCompleter = creation;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!creation.isCompleted) {
+          creation.complete(7);
+        }
+        await tester.pump();
+        await fixture.dispose();
+      });
+      await fixture.pump(tester);
+      await tester.pump(const Duration(seconds: 29));
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      expect(fixture.port.calls, isNot(contains('destroy')));
+      await tester.pump(const Duration(seconds: 1, milliseconds: 1));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('native-game-surface-error')),
+        findsOneWidget,
+      );
+      expect(fixture.browserController.hasAttachedPort, isFalse);
+      expect(fixture.orchestrator.applyNetworkCalls, 0);
+      expect(
+        fixture.port.calls.where((call) => call == 'destroy'),
+        hasLength(1),
+      );
+      expect(fixture.orchestrator.disposeCalls, 1);
+      creation.complete(7);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(
+        fixture.port.calls.where((call) => call == 'destroy'),
+        hasLength(1),
+      );
+      expect(fixture.orchestrator.disposeCalls, 1);
+      expect(
+        fixture.port.calls.where((call) => call.startsWith('load:')),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'timed out native create retires before blocked cancellation and ignores late result',
+    (tester) async {
+      final fixture = _SurfaceFixture();
+      final creation = Completer<int>();
+      final cancellation = Completer<void>();
+      fixture.port.createCompleter = creation;
+      fixture.port.cancelCompleter = cancellation;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!creation.isCompleted) {
+          creation.complete(7);
+        }
+        if (!cancellation.isCompleted) {
+          cancellation.complete();
+        }
+        await tester.pump();
+        await fixture.dispose();
+      });
+      await fixture.pump(tester);
+      await tester.pump(const Duration(seconds: 30, milliseconds: 1));
+      await tester.pump();
+      expect(
+        find.byKey(const Key('native-game-surface-error')),
+        findsOneWidget,
+      );
+      expect(fixture.port.calls, contains('cancel'));
+      expect(cancellation.isCompleted, isFalse);
+      expect(
+        fixture.port.calls.where((call) => call == 'destroy'),
+        hasLength(1),
+      );
+      await tester.pump(const Duration(milliseconds: 430));
+      creation.complete(7);
+      await tester.pump();
+      expect(fixture.browserController.hasAttachedPort, isFalse);
+      expect(fixture.orchestrator.applyNetworkCalls, 0);
+      expect(
+        fixture.port.calls.where((call) => call.startsWith('load:')),
+        isEmpty,
+      );
+      expect(fixture.port.calls, isNot(contains('visible:true')));
+      await tester.pump(const Duration(seconds: 2, milliseconds: 1));
+      fixture.port.cancelFailure = StateError('late cancellation failure');
+      cancellation.complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(
+        fixture.port.calls.where((call) => call == 'destroy'),
+        hasLength(1),
+      );
+      expect(fixture.orchestrator.disposeCalls, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'disposing a pending native create keeps two second cleanup and ignores late result',
+    (tester) async {
+      final fixture = _SurfaceFixture();
+      final creation = Completer<int>();
+      final destruction = Completer<void>();
+      fixture.port.createCompleter = creation;
+      fixture.port.disposeCompleter = destruction;
+      addTearDown(() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        if (!creation.isCompleted) {
+          creation.complete(7);
+        }
+        if (!destruction.isCompleted) {
+          destruction.complete();
+        }
+        await tester.pump();
+        await fixture.dispose();
+      });
+      final logs = <String>[];
+      final previousDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) logs.add(message);
+      };
+      try {
+        await fixture.pump(tester);
+        await tester.pumpWidget(
+          const SizedBox(key: Key('replacement-after-pending-create')),
+        );
+        await tester.pump();
+        expect(
+          find.byKey(const Key('replacement-after-pending-create')),
+          findsOneWidget,
+        );
+        expect(creation.isCompleted, isFalse);
+        expect(
+          fixture.port.calls.where((call) => call == 'destroy'),
+          hasLength(1),
+        );
+        expect(fixture.orchestrator.disposeCalls, 1);
+        await tester.pump(const Duration(milliseconds: 1999));
+        expect(logs.where((line) => line.contains('destroy failed:')), isEmpty);
+        await tester.pump(const Duration(milliseconds: 2));
+        expect(
+          logs.any(
+            (line) =>
+                line.contains('destroy failed:') &&
+                line.contains('0:00:02.000000'),
+          ),
+          isTrue,
+        );
+        creation.complete(7);
+        destruction.complete();
+        await tester.pump();
+        expect(
+          fixture.port.calls.where((call) => call == 'destroy'),
+          hasLength(1),
+        );
+        expect(fixture.orchestrator.applyNetworkCalls, 0);
+        expect(fixture.browserController.hasAttachedPort, isFalse);
+        expect(
+          fixture.port.calls.where((call) => call.startsWith('load:')),
+          isEmpty,
+        );
+        expect(fixture.port.calls, isNot(contains('visible:true')));
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugPrint = previousDebugPrint;
+      }
+    },
+  );
+
   testWidgets('displays switch rendering mode hint on startup failure', (
     tester,
   ) async {
@@ -829,7 +1619,11 @@ void main() {
 
     expect(find.byKey(const Key('native-game-surface-error')), findsOneWidget);
     expect(
-      find.text('当前设备暂不兼容此模式。请滚动左侧菜单，前往【设置 - 画面与声音】切换渲染模式。'),
+      find.text(
+        lookupAppLocalizations(
+          const Locale('zh'),
+        ).nativeGameSurfaceSwitchRenderingModeHint,
+      ),
       findsOneWidget,
     );
   });
@@ -893,6 +1687,33 @@ void main() {
     },
   );
 
+  testWidgets(
+    'manual native fit cannot submit resized bounds after awaiting a frame',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final fixture = _SurfaceFixture();
+      addTearDown(fixture.dispose);
+      await fixture.pump(tester);
+      await tester.pump();
+      fixture.port.calls.clear();
+      final fit = fixture.browserController.fitGameScreen();
+      tester.view.physicalSize = const Size(780, 600);
+      await tester.pump();
+      await fit;
+      expect(fixture.port.calls, isNot(contains('bounds')));
+      expect(fixture.port.calls, isNot(contains('fit')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(
+        fixture.port.calls.where((call) => call == 'bounds'),
+        hasLength(1),
+      );
+    },
+  );
+
   testWidgets('resuming the app resynchronizes native game bounds', (
     tester,
   ) async {
@@ -910,7 +1731,7 @@ void main() {
     fixture.port.calls.clear();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
 
     expect(fixture.port.calls, contains('bounds'));
@@ -940,9 +1761,9 @@ void main() {
         'surface',
         'capture.supported',
         'capture.configure:true',
-        'navigate',
         'audio.supported',
         'audio.muted:false',
+        'navigate',
         'frame.supported',
         'frame.configure:auto',
       ]);
@@ -1004,6 +1825,389 @@ void main() {
       expect(audioPortNumber, 2);
     },
   );
+
+  testWidgets(
+    'slow capture plus bounded audio wait keeps native startup alive',
+    (tester) async {
+      final surface = _SurfaceFixture();
+      final captureReady = Completer<void>();
+      final capture = _BlockingCapturePort(captureReady);
+      final audioSupport = Completer<bool>();
+      final startup = await _DefaultOrchestratorFixture.create(
+        <String>[],
+        capturePortFactory: () => capture,
+        audioPortFactory: () => _BlockingAudioPort(audioSupport.future),
+      );
+      addTearDown(() async {
+        if (!captureReady.isCompleted) captureReady.complete();
+        if (!audioSupport.isCompleted) audioSupport.complete(false);
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        startup.dispose();
+        await surface.dispose();
+      });
+      await surface.pump(
+        tester,
+        startupOrchestrator: _AudioRecoveryStartup(startup.orchestrator),
+      );
+      for (var frame = 0; frame < 40 && capture.enabledCalls.isEmpty; frame++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+      expect(capture.enabledCalls, [true]);
+      await tester.pump(const Duration(milliseconds: 1400));
+      captureReady.complete();
+      await tester.pump();
+      expect(
+        startup.audioController.availability,
+        GameAudioAvailability.checking,
+      );
+      await tester.pump(const Duration(milliseconds: 601));
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 149));
+      await tester.pump();
+      expect(
+        surface.port.calls.where((call) => call.startsWith('load:')),
+        hasLength(1),
+      );
+      expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+      audioSupport.complete(false);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('default startup still times out a permanently hung capture', (
+    tester,
+  ) async {
+    final surface = _SurfaceFixture();
+    final captureReady = Completer<void>();
+    final capture = _BlockingCapturePort(captureReady);
+    final startup = await _DefaultOrchestratorFixture.create(
+      <String>[],
+      capturePortFactory: () => capture,
+    );
+    addTearDown(() async {
+      if (!captureReady.isCompleted) captureReady.complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      startup.dispose();
+      await surface.dispose();
+    });
+    await surface.pump(
+      tester,
+      startupOrchestrator: _AudioRecoveryStartup(startup.orchestrator),
+    );
+    for (var frame = 0; frame < 40 && capture.enabledCalls.isEmpty; frame++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(capture.enabledCalls, [true]);
+    await tester.pump(const Duration(milliseconds: 2700));
+    expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('native-game-surface-error')), findsOneWidget);
+    expect(
+      surface.port.calls.where((call) => call.startsWith('load:')),
+      isEmpty,
+    );
+    // Release the independently bounded capture operation before Flutter
+    // verifies this widget test's timer invariants (before addTearDown).
+    captureReady.complete();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('custom startup retains its original preparation deadline', (
+    tester,
+  ) async {
+    final surface = _SurfaceFixture();
+    final captureReady = Completer<void>();
+    surface.orchestrator.prepareCaptureCompleter = captureReady;
+    addTearDown(() async {
+      if (!captureReady.isCompleted) captureReady.complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await surface.dispose();
+    });
+    await surface.pump(tester);
+    for (
+      var frame = 0;
+      frame < 20 && surface.orchestrator.prepareCaptureCalls == 0;
+      frame++
+    ) {
+      await tester.pump(const Duration(milliseconds: 1));
+    }
+    expect(surface.orchestrator.prepareCaptureCalls, 1);
+    await tester.pump(const Duration(milliseconds: 1900));
+    expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.byKey(const Key('native-game-surface-error')), findsOneWidget);
+    expect(
+      surface.port.calls.where((call) => call.startsWith('load:')),
+      isEmpty,
+    );
+  });
+
+  test('new WebView startup supersedes a pending audio attachment', () async {
+    final calls = <String>[];
+    final retiredSupport = Completer<bool>();
+    addTearDown(() {
+      if (!retiredSupport.isCompleted) retiredSupport.complete(false);
+    });
+    var ports = 0;
+    final fixture = await _DefaultOrchestratorFixture.create(
+      calls,
+      audioPortFactory: () => ++ports == 1
+          ? _BlockingAudioPort(retiredSupport.future)
+          : _RecordingAudioPort(calls),
+    );
+    addTearDown(fixture.dispose);
+    final retired = fixture.orchestrator.attachAudioPortOnce();
+    await Future<void>.delayed(Duration.zero);
+    await fixture.orchestrator.runCaptureStartup(
+      waitForSurface: () async {},
+      isActive: () => true,
+      navigate: () async {},
+    );
+    var replacementAttached = false;
+    final replacement = fixture.orchestrator.attachAudioPortOnce().then(
+      (_) => replacementAttached = true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      replacementAttached,
+      isTrue,
+      reason: 'A retired WebView cannot hold the replacement audio binding.',
+    );
+    expect(ports, 2);
+    expect(calls, contains('audio.muted:false'));
+    retiredSupport.complete(true);
+    await Future.wait([retired, replacement]);
+    await fixture.orchestrator.attachAudioPortOnce();
+    expect(ports, 2);
+  });
+
+  test('saved mute is applied before the first game navigation', () async {
+    final nativeAudio = _GenerationAudioPort(() => 1);
+    final fixture = await _DefaultOrchestratorFixture.create(
+      <String>[],
+      audioPortFactory: () => nativeAudio,
+      savedMuted: true,
+    );
+    addTearDown(fixture.dispose);
+    await fixture.orchestrator.runCaptureStartup(
+      waitForSurface: () async {},
+      isActive: () => true,
+      navigate: () async {
+        expect(nativeAudio.appliedMuted, isTrue);
+        expect(nativeAudio.commands, ['1:true']);
+      },
+    );
+    await fixture.orchestrator.attachAudioPortOnce();
+    expect(nativeAudio.commands, ['1:true']);
+  });
+
+  test('hung audio attachment cannot block game navigation', () {
+    fakeAsync((clock) {
+      final support = Completer<bool>();
+      late _DefaultOrchestratorFixture fixture;
+      unawaited(
+        _DefaultOrchestratorFixture.create(
+          <String>[],
+          audioPortFactory: () => _BlockingAudioPort(support.future),
+        ).then((value) => fixture = value),
+      );
+      clock.flushMicrotasks();
+      try {
+        var navigated = false;
+        unawaited(
+          fixture.orchestrator.runCaptureStartup(
+            waitForSurface: () async {},
+            isActive: () => true,
+            navigate: () async => navigated = true,
+          ),
+        );
+        clock.flushMicrotasks();
+        expect(navigated, isFalse);
+        clock.elapse(const Duration(milliseconds: 749));
+        expect(navigated, isFalse);
+        clock.elapse(const Duration(milliseconds: 1));
+        expect(navigated, isTrue);
+        expect(
+          fixture.audioController.availability,
+          GameAudioAvailability.checking,
+        );
+        support.complete(false);
+        clock.flushMicrotasks();
+        expect(
+          fixture.audioController.availability,
+          GameAudioAvailability.unavailable,
+        );
+      } finally {
+        if (!support.isCompleted) support.complete(false);
+        clock.flushMicrotasks();
+        fixture.dispose();
+        clock.flushMicrotasks();
+      }
+    });
+  });
+
+  test(
+    'retired audio completion cannot attach the next startup epoch',
+    () async {
+      final calls = <String>[];
+      final support = Completer<bool>();
+      final captureReady = Completer<void>();
+      final capture = _BlockingCapturePort(captureReady);
+      var ports = 0;
+      final fixture = await _DefaultOrchestratorFixture.create(
+        calls,
+        capturePortFactory: () => capture,
+        audioPortFactory: () => ++ports == 1
+            ? _BlockingAudioPort(support.future)
+            : _RecordingAudioPort(calls),
+      );
+      addTearDown(fixture.dispose);
+      addTearDown(() {
+        if (!support.isCompleted) support.complete(false);
+        if (!captureReady.isCompleted) captureReady.complete();
+      });
+      final retired = fixture.orchestrator.attachAudioPortOnce();
+      await Future<void>.delayed(Duration.zero);
+      final startup = fixture.orchestrator.runCaptureStartup(
+        waitForSurface: () async {},
+        isActive: () => true,
+        navigate: () async {},
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(capture.enabledCalls, [true]);
+      support.complete(true);
+      await retired;
+      captureReady.complete();
+      await startup;
+      await fixture.orchestrator.attachAudioPortOnce();
+      expect(ports, 2);
+      expect(calls, contains('audio.muted:false'));
+    },
+  );
+
+  for (final scenario in [
+    (recoveries: 1, savedMuted: false),
+    (recoveries: 3, savedMuted: true),
+  ]) {
+    testWidgets(
+      'renderer recovery reapplies internal mute ${scenario.recoveries} times, saved=${scenario.savedMuted}',
+      (tester) async {
+        final surface = _SurfaceFixture();
+        final capture = _RecreatedWebViewCapturePort();
+        final nativeAudio = _GenerationAudioPort(() => surface.port.generation);
+        final startup = await _DefaultOrchestratorFixture.create(
+          <String>[],
+          capturePortFactory: () => capture,
+          audioPortFactory: () => nativeAudio,
+          savedMuted: scenario.savedMuted,
+        );
+        final tracedStartup = _AudioRecoveryStartup(startup.orchestrator);
+        addTearDown(() async {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump();
+          startup.dispose();
+          await surface.dispose();
+        });
+
+        Future<void> waitFor(bool Function() predicate) async {
+          for (var frame = 0; frame < 60; frame++) {
+            if (predicate()) return;
+            await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+            await tester.pump(const Duration(milliseconds: 1));
+          }
+          fail('Audio recovery did not reach its initialization stage.');
+        }
+
+        void pageReady(int generation) {
+          for (final type in ['pageStarted', 'pageFinished']) {
+            surface.port.addEvent(
+              _event(
+                type,
+                generationId: generation,
+                url: 'https://game.example/',
+              ),
+            );
+          }
+        }
+
+        await surface.pump(tester, startupOrchestrator: tracedStartup);
+        await waitFor(
+          () => surface.port.calls.any((call) => call.startsWith('load:')),
+        );
+        pageReady(7);
+        await waitFor(() => startup.audioController.canToggle);
+        if (!scenario.savedMuted) {
+          await startup.audioController.toggleMuted();
+        }
+        expect(startup.audioController.isMuted, isTrue);
+        expect(nativeAudio.appliedMuted, isTrue);
+
+        for (var recovery = 1; recovery <= scenario.recoveries; recovery++) {
+          final previous = surface.port.generation;
+          final previousAudioStages = tracedStartup.audioStages;
+          surface.port.addEvent(
+            _event(
+              'renderProcessGone',
+              generationId: previous,
+              didCrash: false,
+            ),
+          );
+          surface.port.addEvent(_event('destroyed', generationId: previous));
+          await tester.pump();
+          capture.replaceWebView();
+          surface.port.generation++;
+          // Model the new WebView's independent audio state. Only an actual
+          // setMuted command from the production controller can change it.
+          nativeAudio.appliedMuted = false;
+          await tester.tap(find.byKey(const Key('native-game-surface-reload')));
+          await waitFor(
+            () =>
+                surface.port.calls
+                    .where((call) => call.startsWith('load:'))
+                    .length ==
+                recovery + 1,
+          );
+          final generation = surface.port.generation;
+          pageReady(generation);
+          await waitFor(() => tracedStartup.audioStages > previousAudioStages);
+          for (var frame = 0; frame < 8; frame++) {
+            await tester.pump();
+          }
+          expect(startup.audioController.isMuted, isTrue);
+          expect(nativeAudio.appliedMuted, isTrue);
+          expect(
+            nativeAudio.commands.where(
+              (command) => command.startsWith('$generation:'),
+            ),
+            ['$generation:true'],
+          );
+          final commands = [...nativeAudio.commands];
+          await startup.audioController.handleLifecycleState(
+            AppLifecycleState.paused,
+          );
+          await startup.audioController.handleLifecycleState(
+            AppLifecycleState.resumed,
+          );
+          pageReady(generation);
+          await tester.pump();
+          await tester.pump();
+          expect(nativeAudio.appliedMuted, isTrue);
+          expect(nativeAudio.commands, commands);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test(
     'default orchestrator serializes capture changes with latest mode last',
@@ -2233,7 +3437,7 @@ void main() {
     await fixture.pump(tester, startupOrchestrator: nextOrchestrator);
     oldFinish.complete();
     await tester.pump();
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
     expect(fixture.orchestrator.disposeCalls, 1);
 
     fixture.port.addEvent(
@@ -3029,6 +4233,39 @@ void main() {
     expect(fixture.statusController.loadState, WebViewLoadState.loading);
   });
 
+  testWidgets('HTTP proxy startup waits past the native cleanup deadline', (
+    tester,
+  ) async {
+    final fixture = _SurfaceFixture();
+    addTearDown(fixture.dispose);
+    fixture.networkSettingsController.settingsValue = const NetworkSettings(
+      mode: NetworkMode.httpProxy,
+      host: '127.0.0.1',
+      port: 7410,
+    );
+    final network = Completer<GameSurfaceNetworkResult>();
+    fixture.orchestrator.networkCompleter = network;
+    await fixture.pump(tester);
+    await _pumpUntil(tester, () => fixture.orchestrator.applyNetworkCalls == 1);
+    await tester.pump(const Duration(seconds: 3));
+
+    expect(find.byKey(const Key('native-game-surface-error')), findsNothing);
+    expect(
+      fixture.port.calls.where((call) => call.startsWith('load:')),
+      isEmpty,
+    );
+
+    network.complete(const GameSurfaceNetworkResult.success());
+    await _pumpUntil(
+      tester,
+      () => fixture.port.calls.any((call) => call.startsWith('load:')),
+    );
+    expect(
+      fixture.port.calls.where((call) => call.startsWith('load:')),
+      hasLength(1),
+    );
+  });
+
   testWidgets('network retry resumes initial startup once after success', (
     tester,
   ) async {
@@ -3060,6 +4297,7 @@ void main() {
     fixture.networkSettingsController.emitChange();
     await tester.pump();
     expect(fixture.orchestrator.applyNetworkCalls, 2);
+    await tester.pump(const Duration(seconds: 3));
 
     retry.complete(const GameSurfaceNetworkResult.success());
     await _pumpUntil(
@@ -3696,6 +4934,8 @@ NativeGameWebViewEvent _event(
   required int generationId,
   String? url,
   int? errorCode,
+  int? progress,
+  String? resourceKind,
   String? description,
   String? scheme,
   bool? didCrash,
@@ -3707,6 +4947,8 @@ NativeGameWebViewEvent _event(
     'generationId': generationId,
     'url': ?url,
     'errorCode': ?errorCode,
+    'progress': ?progress,
+    'resourceKind': ?resourceKind,
     'description': ?description,
     'scheme': ?scheme,
     'didCrash': ?didCrash,
@@ -3795,13 +5037,14 @@ final class _DefaultOrchestratorFixture {
     List<String> calls, {
     GameCapturePort Function()? capturePortFactory,
     GameAudioPort Function()? audioPortFactory,
+    bool savedMuted = false,
   }) async {
     final networkController = _RecordingNetworkController(calls);
     final captureModeController = await CaptureModeController.load(
       const _GameCaptureModeStore(),
     );
     final audioController = await GameAudioController.load(
-      const _GameAudioMemoryStore(),
+      _GameAudioMemoryStore(muted: savedMuted),
     );
     final frameRateController = await GameFrameRateSettingsController.load(
       MemoryGameFrameRateSettingsStore(),
@@ -3998,6 +5241,65 @@ final class _BlockingCapturePort implements GameCapturePort {
   void dispose() => unawaited(_events.close());
 }
 
+final class _GenerationAudioPort implements GameAudioPort {
+  _GenerationAudioPort(this.generation);
+
+  final int Function() generation;
+  final commands = <String>[];
+  bool appliedMuted = false;
+
+  @override
+  Future<bool> isSupported() async => true;
+
+  @override
+  Future<void> setMuted(bool muted) async {
+    commands.add('${generation()}:$muted');
+    appliedMuted = muted;
+  }
+}
+
+final class _AudioRecoveryStartup
+    implements GameSurfaceStartupOrchestrator, GameSurfaceAudioStartupBudget {
+  _AudioRecoveryStartup(this.delegate);
+
+  final DefaultGameSurfaceStartupOrchestrator delegate;
+  int audioStages = 0;
+
+  @override
+  Duration get audioStartupWaitBudget => delegate.audioStartupWaitBudget;
+
+  @override
+  Future<GameSurfaceNetworkResult> applyNetworkSettings() async =>
+      const GameSurfaceNetworkResult.success();
+
+  @override
+  Future<void> runCaptureStartup({
+    required Future<void> Function() waitForSurface,
+    required bool Function() isActive,
+    required Future<void> Function() navigate,
+  }) => delegate.runCaptureStartup(
+    waitForSurface: waitForSurface,
+    isActive: isActive,
+    navigate: navigate,
+  );
+
+  @override
+  Future<void> prepareCapture() => delegate.prepareCapture();
+
+  @override
+  Future<void> attachAudioPortOnce() async {
+    audioStages++;
+    await delegate.attachAudioPortOnce();
+  }
+
+  @override
+  Future<bool> attachFrameRatePlatformPort() =>
+      delegate.attachFrameRatePlatformPort();
+
+  @override
+  void dispose() => delegate.dispose();
+}
+
 final class _RecordingAudioPort implements GameAudioPort {
   _RecordingAudioPort(this.calls);
 
@@ -4065,13 +5367,15 @@ final class _GameCaptureModeStore implements CaptureModeStore {
 }
 
 final class _GameAudioMemoryStore implements GameAudioStore {
-  const _GameAudioMemoryStore();
+  const _GameAudioMemoryStore({this.muted = false});
+
+  final bool muted;
 
   @override
   Future<bool?> readBackgroundPlaybackEnabled() async => false;
 
   @override
-  Future<bool?> readMuted() async => false;
+  Future<bool?> readMuted() async => muted;
 
   @override
   Future<void> writeBackgroundPlaybackEnabled(bool enabled) async {}
@@ -4081,9 +5385,10 @@ final class _GameAudioMemoryStore implements GameAudioStore {
 }
 
 final class _SurfaceFixture {
-  _SurfaceFixture()
+  _SurfaceFixture({_FakeNativePort? testPort})
     : statusController = PrototypeStatusController(),
-      browserController = GameBrowserController() {
+      browserController = GameBrowserController(),
+      port = testPort ?? _FakeNativePort() {
     toolbarController = GameToolbarController()..collapse();
   }
 
@@ -4091,7 +5396,7 @@ final class _SurfaceFixture {
   final GameBrowserController browserController;
   late final GameToolbarController toolbarController;
   final networkSettingsController = _TestNetworkSettingsController();
-  final port = _FakeNativePort();
+  final _FakeNativePort port;
   final previewPort = _FakePreviewPort();
   final orchestrator = _FakeStartupOrchestrator();
   final observer = YahagiGameRouteObserver();
@@ -4109,36 +5414,45 @@ final class _SurfaceFixture {
     GameFrameRateRuntimePort Function()? frameRateRuntimePortFactory,
     void Function(bool didCrash)? onRenderProcessGone,
     void Function(GameLoadEvent event)? onLoadEvent,
+    Widget Function(Widget child)? wrapSurface,
     Duration navigationTimeout = const Duration(seconds: 45),
+    GameStartupActivityPort? startupActivityPort,
+    GameStartupCheckSettingsController? gameStartupCheckSettingsController,
   }) {
     if (tester.binding.lifecycleState != AppLifecycleState.resumed) {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     }
+    Widget wrap(Widget child) => wrapSurface?.call(child) ?? child;
     return tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigatorKey,
         navigatorObservers: <NavigatorObserver>[observer],
-        home: SizedBox(
-          width: 800,
-          height: 480,
-          child: NativeActivityGameSurface(
-            statusController: statusController,
-            browserController: browserController ?? this.browserController,
-            toolbarController: toolbarController,
-            routeObserver: observer,
-            networkSettingsController: networkSettingsController,
-            captureModeController: captureModeController,
-            portFactory: injectPort ? () => port : null,
-            startupOrchestrator: startupOrchestrator ?? orchestrator,
-            frameRateSettingsController: frameRateSettingsController,
-            frameRateRuntimePortFactory: frameRateRuntimePortFactory,
-            onRenderProcessGone: onRenderProcessGone,
-            onLoadEvent: onLoadEvent,
-            navigationTimeout: navigationTimeout,
-            previewPort: previewPort,
-            previewDecoder: (bytes, _) async => MemoryImage(bytes),
-            cleanupTimeout: cleanupTimeout,
-            pageInitializationTimeout: pageInitializationTimeout,
+        home: wrap(
+          SizedBox(
+            width: 800,
+            height: 480,
+            child: NativeActivityGameSurface(
+              statusController: statusController,
+              browserController: browserController ?? this.browserController,
+              toolbarController: toolbarController,
+              routeObserver: observer,
+              networkSettingsController: networkSettingsController,
+              captureModeController: captureModeController,
+              portFactory: injectPort ? () => port : null,
+              startupOrchestrator: startupOrchestrator ?? orchestrator,
+              frameRateSettingsController: frameRateSettingsController,
+              frameRateRuntimePortFactory: frameRateRuntimePortFactory,
+              onRenderProcessGone: onRenderProcessGone,
+              onLoadEvent: onLoadEvent,
+              navigationTimeout: navigationTimeout,
+              startupActivityPort: startupActivityPort,
+              gameStartupCheckSettingsController:
+                  gameStartupCheckSettingsController,
+              previewPort: previewPort,
+              previewDecoder: (bytes, _) async => MemoryImage(bytes),
+              cleanupTimeout: cleanupTimeout,
+              pageInitializationTimeout: pageInitializationTimeout,
+            ),
           ),
         ),
       ),
@@ -4153,17 +5467,60 @@ final class _SurfaceFixture {
   }
 }
 
+final class _NoopWarningDamageAlerts implements BattleDamageAlertPort {
+  const _NoopWarningDamageAlerts();
+
+  @override
+  Future<void> alert(BattleDamageAlertSeverity severity) async {}
+}
+
 final class _FakePreviewPort implements NativeGameSurfacePreviewPort {
   int calls = 0;
+  Completer<Uint8List>? pendingResponse;
 
   @override
   Future<Uint8List> capturePreview() async {
     calls += 1;
-    return base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
-      'AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-    );
+    if (pendingResponse case final pending?) return pending.future;
+    return _previewBytes();
   }
+}
+
+Uint8List _previewBytes() => base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC'
+  'AAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+);
+
+final class _ImmediateNativeSafetyRoute extends RawDialogRoute<void>
+    implements ImmediateGameSurfaceCoverRoute {
+  _ImmediateNativeSafetyRoute()
+    : super(
+        pageBuilder: (_, _, _) => const Text('immediate safety popup'),
+        barrierLabel: 'safety',
+        barrierColor: Colors.black54,
+      );
+}
+
+final class _FakeStartupActivityPort implements GameStartupActivityPort {
+  GameStartupActivitySnapshot? value;
+  int reads = 0;
+
+  @override
+  Future<GameStartupActivitySnapshot?> snapshot({
+    required bool nativeActivity,
+  }) async {
+    reads++;
+    return value;
+  }
+}
+
+final class _CardNativePort extends _FakeNativePort
+    implements NativeGameStartupCardPort {
+  final cards = <NativeGameStartupCardData?>[];
+
+  @override
+  Future<void> setStartupCard(NativeGameStartupCardData? card) async =>
+      cards.add(card);
 }
 
 final class _FakeNativePort implements NativeActivityGameWebViewPort {
@@ -4187,6 +5544,7 @@ final class _FakeNativePort implements NativeActivityGameWebViewPort {
   VoidCallback? beforeCancel;
   Completer<void>? cancelCompleter;
   Object? createFailure;
+  Completer<int>? createCompleter;
   Object? cancelFailure;
   Object? disposeFailure;
   Completer<void>? disposeCompleter;
@@ -4216,10 +5574,13 @@ final class _FakeNativePort implements NativeActivityGameWebViewPort {
   Future<int> create() async {
     calls.add('create');
     if (createFailure case final failure?) throw failure;
+    final createdGeneration = createCompleter == null
+        ? generation
+        : await createCompleter!.future;
     for (final event in eventsDuringCreate) {
       _events.add(event);
     }
-    return generation;
+    return createdGeneration;
   }
 
   @override

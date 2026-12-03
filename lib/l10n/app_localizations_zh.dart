@@ -9,6 +9,143 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get gameStartupCheckTitle => '启动检查';
+
+  @override
+  String get gameStartupCheckDescription => '查看启动阶段、进度和连接提示。';
+
+  @override
+  String get gameStartupCheckSaveFailed => '启动检查设置未保存，请重试。';
+
+  @override
+  String get gameStartupLoadingResources => '正在加载游戏资源';
+
+  @override
+  String gameStartupResourceRequests(int count) {
+    return '$count 个请求';
+  }
+
+  @override
+  String get gameStartupPreparingStep => '准备连接';
+
+  @override
+  String get gameStartupPageStep => '入口网页';
+
+  @override
+  String get gameStartupGameStep => '启动游戏';
+
+  @override
+  String get gameStartupPreparing => '正在准备连接';
+
+  @override
+  String get gameStartupPage => '正在加载入口网页';
+
+  @override
+  String get gameStartupLoadingGame => '正在启动游戏';
+
+  @override
+  String get gameStartupStalled => '已 20 秒没有新进展，可以继续等待或重新加载。';
+
+  @override
+  String get gameStartupConnectionDetails => '连接详情';
+
+  @override
+  String get gameStartupStageLabel => '失败位置';
+
+  @override
+  String get gameStartupHostLabel => '主机';
+
+  @override
+  String get gameStartupCodeLabel => '错误码';
+
+  @override
+  String get gameStartupCopyDetails => '复制错误详情';
+
+  @override
+  String get gameStartupDetailsCopied => '已复制错误详情';
+
+  @override
+  String get gameStartupCopyFailed => '复制失败，请重试。';
+
+  @override
+  String get gameStartupLocalHttpProxyUnavailable => '无法连接 http本地代理';
+
+  @override
+  String get gameStartupLocalHttpProxyHelp => '请确认本地代理已启动，核对地址和端口后重试。';
+
+  @override
+  String get gameStartupPageNetworkError => '无法加载游戏入口网页';
+
+  @override
+  String get gameStartupPageAccessDenied => '游戏入口网页拒绝了访问';
+
+  @override
+  String get gameStartupPageServerError => '游戏入口服务器暂时无法响应';
+
+  @override
+  String get gameStartupPageTimedOut => '游戏页面加载超时，请重试。';
+
+  @override
+  String get gameStartupGadgetError => '游戏启动脚本暂时无法加载';
+
+  @override
+  String gameWebViewStartupFailed(String errorType) {
+    return '游戏页面启动失败：$errorType';
+  }
+
+  @override
+  String gameWebViewPageLoadFailed(String code) {
+    return '游戏页面加载失败 [$code]，请重新加载或检查网络。';
+  }
+
+  @override
+  String gameWebViewPagePreparationFailed(String errorType) {
+    return '游戏页面准备失败：$errorType';
+  }
+
+  @override
+  String gameWebViewCaptureModeUpdateFailed(String errorType) {
+    return '抓包模式更新失败：$errorType';
+  }
+
+  @override
+  String gameWebViewNetworkRetryFailed(String errorType) {
+    return '网络重试失败：$errorType';
+  }
+
+  @override
+  String get debuffReminderTitle => '削甲提醒';
+
+  @override
+  String get debuffReminderSourcePort => '母港';
+
+  @override
+  String get debuffReminderSourceBattleResult => '战斗结算';
+
+  @override
+  String get debuffReminderSourceAirDefense => '基地防空';
+
+  @override
+  String debuffReminderMessage(String source) {
+    return '$source：检测到解谜／削弱提示。';
+  }
+
+  @override
+  String get debuffReminderSectionTitle => '游戏内提醒';
+
+  @override
+  String get debuffReminderSettingTitle => '削甲提醒';
+
+  @override
+  String get debuffReminderSettingSubtitle => '两种方式均附带震动；检测到解谜／削弱提示时提醒';
+
+  @override
+  String get debuffReminderStyleDialog => '确认弹窗（默认）';
+
+  @override
+  String get debuffReminderStyleTopNotice => '顶部提醒';
+
+  @override
   String get cameraAvoidanceTitle => '摄像头避让';
 
   @override
@@ -160,6 +297,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get telemetryAnonymousStatsTitle => '匿名设备与使用统计';
+
+  @override
+  String get telemetrySaveFailed => '设置保存失败，当前已停止统计。重启后设置可能恢复，请重试保存。';
+
+  @override
+  String get telemetryRetrySave => '重试保存统计设置';
 
   @override
   String get telemetryAnonymousStatsDesc =>
@@ -343,6 +486,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get themeClearSkyBlue => '晴空蓝';
+
+  @override
+  String get uiFontSizeTitle => '界面字号';
+
+  @override
+  String get uiFontSizeDescription => '默认跟随系统。';
+
+  @override
+  String get uiFontSizeSystem => '默认（跟随系统）';
+
+  @override
+  String get uiFontSizeSmall => '小';
+
+  @override
+  String get uiFontSizeMedium => '中';
+
+  @override
+  String get uiFontSizeLarge => '大';
 
   @override
   String get uiDisplaySizeTitle => '界面UI大小';
@@ -557,6 +718,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fleetBrief => '编队简报';
 
   @override
+  String get fleetTransportPoints => '普通（战车）运输量';
+
+  @override
+  String get fleetTransportOrdinary => '普通运输';
+
+  @override
+  String get fleetTransportTank => '战车运输';
+
+  @override
+  String fleetTransportPairedValues(int normal, int tank) {
+    return '$normal（$tank）';
+  }
+
+  @override
+  String get fleetCombinedTransportPoints => '联合运输量';
+
+  @override
+  String get fleetShowTransportDetails => '查看运输量详情';
+
+  @override
+  String get fleetTransportContribution => '本队基础 TP';
+
+  @override
+  String get fleetTransportTotal => '合计';
+
+  @override
+  String get fleetTransportKinuBonus => '鬼怒改二内置加成';
+
+  @override
+  String fleetTransportRankValues(int s, int a) {
+    return 'S：$s（A：$a）';
+  }
+
+  @override
   String get expeditionBrief => '远征简报';
 
   @override
@@ -591,6 +786,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get preSortieCheck => '出击前检查';
+
+  @override
+  String get sortieExperience => '出击经验';
 
   @override
   String get sortieCheckShipsMode => '舰娘';
@@ -632,7 +830,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get questDesc => '任务说明';
 
   @override
-  String get baseReward => '基础奖励';
+  String get questRewards => '任务奖励';
 
   @override
   String get accepted => '已接受';
@@ -687,10 +885,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutApp => '关于 ヤハギ';
 
   @override
-  String get aboutSubtitle => '版本 学习版 1.0.2 · 免责声明 · 检查更新';
-
-  @override
-  String get version => '版本 学习版 1.0.2';
+  String editionVersion(String number) {
+    return '学习版 $number';
+  }
 
   @override
   String get disclaimerTitle => '免责声明 (DISCLAIMER)';
@@ -718,6 +915,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get openSourceLicense => '开源协议: MIT License';
+
+  @override
+  String get harmonyOsSansNotice =>
+      '本应用使用 HarmonyOS Sans 字体。© 2021 Huawei Device Co., Ltd.';
 
   @override
   String get newVersionFound => '🚀 发现新版本！';
@@ -1779,7 +1980,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nativeGameSurfaceSwitchRenderingModeHint =>
-      '当前设备暂不兼容此模式。请滚动左侧菜单，前往【设置 - 画面与声音】切换渲染模式。';
+      '当前设备暂不兼容此模式。请滚动左侧菜单，前往【设置 - 游戏运行】切换渲染模式。';
 
   @override
   String nativeGameSurfacePageInitializationFailed(
@@ -1837,25 +2038,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sortUnlockAction => '解除当前排序锁定';
 
   @override
-  String get settingsTabScreen => '画面与声音';
+  String get settingsTabScreen => '外观与布局';
 
   @override
   String get settingsTabSound => '声音';
 
   @override
-  String get settingsTabBattle => '战斗';
+  String get settingsTabBattle => '出击与战斗';
 
   @override
-  String get settingsTabNotification => '通知';
+  String get settingsTabNotification => '通知与提醒';
 
   @override
-  String get settingsTabNetwork => '网络';
+  String get settingsTabNetwork => '网络与连接';
 
   @override
-  String get settingsTabData => '数据';
+  String get settingsTabData => '数据管理';
 
   @override
-  String get settingsTabAboutSupport => '关于';
+  String get settingsTabAboutSupport => '关于与支持';
 
   @override
   String get notificationSectionSystem => '系统通知状态';
@@ -2041,6 +2242,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get battleLastFormationHintDesc => '到达出击节点时，在未卜先知中提示该点上次使用的阵形。';
+
+  @override
+  String get fleetInformationSyncTitle => '编队信息同步';
+
+  @override
+  String get fleetInformationSyncImmediate => '即时同步';
+
+  @override
+  String get fleetInformationSyncSettlement => '结算同步';
+
+  @override
+  String get fleetInformationSyncImmediateDesc => '收到战斗数据后更新编队血量和损管消耗。';
+
+  @override
+  String get fleetInformationSyncSettlementDesc => '收到战斗结算后更新编队血量和损管消耗。';
+
+  @override
+  String get fleetInformationSyncSaveFailed => '保存失败，请重试。';
 
   @override
   String get battleEnemyPreviewPosition => '战前敌舰预测位置';
@@ -2433,6 +2652,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get completionConditions => '完成条件';
 
   @override
+  String get questEligibleFleets => '可完成任务编队:';
+
+  @override
+  String get questNoEligibleFleet => '无满足要求舰队';
+
+  @override
+  String get questEligibleFleetFirst => '第一舰队';
+
+  @override
+  String get questEligibleFleetSecond => '第二舰队';
+
+  @override
+  String get questEligibleFleetThird => '第三舰队';
+
+  @override
+  String get questEligibleFleetFourth => '第四舰队';
+
+  @override
   String get questRelations => '任务关系';
 
   @override
@@ -2533,6 +2770,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get gameResourceCacheWaitingForWifi => '正在等待 Wi-Fi，连接后会自动继续下载。';
+
+  @override
+  String get gameResourceCachePreloadProxyBlocked =>
+      '串联 Kanxy 时已暂停预下载。关闭 Kanxy VPN，并在 Yahagi 的网络设置中切回系统网络后可继续。';
+
+  @override
+  String get gameResourceCacheManifestNotReady =>
+      '资源清单尚未就绪。请进入游戏，等清单加载完成后再开始下载。';
+
+  @override
+  String get gameResourceCacheKanxyClearAndReload => '清除 Kanxy 缓存并刷新游戏';
+
+  @override
+  String get gameResourceCacheKanxyReloaded => '已清除 Yahagi 的 Kanxy 资源缓存并刷新游戏。';
+
+  @override
+  String get gameResourceCacheKanxyCleared =>
+      '已清除 Yahagi 的 Kanxy 资源缓存，请手动刷新游戏。';
 
   @override
   String get gameResourceCacheClearConfirmTitle => '清除游戏资源缓存？';
@@ -3399,7 +3654,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get topNoticeEnabledTitle => '顶栏通知';
 
   @override
-  String get topNoticeEnabledSubtitle => '在顶栏「ヤハギ」右侧显示开发、改修、出击检查与任务完成提示';
+  String get topNoticeEnabledSubtitle => '在「ヤハギ」右侧显示游戏提醒';
 
   @override
   String get topNoticeDurationTitle => '提示停留时间';
@@ -3415,6 +3670,51 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get topNoticeDuration15s => '15 秒';
+
+  @override
+  String get topNoticeGroupFleet => '出击与远征';
+
+  @override
+  String get topNoticeGroupOperation => '操作结果';
+
+  @override
+  String get topNoticeGroupOther => '其他提醒';
+
+  @override
+  String get topNoticeKindSortieHeavyDamage => '出击大破提醒';
+
+  @override
+  String get topNoticeKindSortieSupply => '出击补给提醒';
+
+  @override
+  String get topNoticeKindExpeditionHeavyDamage => '远征大破提醒';
+
+  @override
+  String get topNoticeKindExpeditionSupply => '远征补给提醒';
+
+  @override
+  String get topNoticeKindExpeditionSuccess => '远征成功提醒';
+
+  @override
+  String get topNoticeKindSortieCapacity => '出击容量提醒';
+
+  @override
+  String get topNoticeKindEquipmentDevelopment => '装备开发';
+
+  @override
+  String get topNoticeKindEquipmentImprovement => '装备改修';
+
+  @override
+  String get topNoticeKindModernization => '近代化改修';
+
+  @override
+  String get topNoticeKindMarriage => '誓约';
+
+  @override
+  String get topNoticeKindPracticeExperience => '演习经验';
+
+  @override
+  String get topNoticeKindQuestCompletion => '任务达成';
 
   @override
   String questCompletionSingleNotice(String title) {
@@ -3557,6 +3857,31 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noticeSortieReasonExpansionSlot => '补强增设插槽闲置';
+
+  @override
+  String noticeSortieHeavyDamage(String fleets) {
+    return '出击提醒：第 $fleets 舰队有大破舰';
+  }
+
+  @override
+  String noticeSortieSupplyWarning(String fleets) {
+    return '出击提醒：第 $fleets 舰队尚未补给';
+  }
+
+  @override
+  String noticeExpeditionHeavyDamage(String fleets) {
+    return '远征提醒：第 $fleets 舰队有大破舰';
+  }
+
+  @override
+  String noticeExpeditionPossibleFailure(int fleet, String expedition) {
+    return '第 $fleet 舰队执行的 $expedition 号远征可能失败';
+  }
+
+  @override
+  String noticeExpeditionSupplyWarning(String fleets) {
+    return '远征提醒：第 $fleets 舰队尚未补给';
+  }
 
   @override
   String get lockUi => '锁定界面';
@@ -3706,7 +4031,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get customFontDescription => '导入喜欢的字体，预览后应用。支持 TTF、OTF，最大 32 MB。';
 
   @override
-  String get customFontDefault => '默认字体（跟随界面语言）';
+  String get customFontDefault => '默认字体（系统字体大小）';
 
   @override
   String get customFontImport => '导入字体';
@@ -3781,17 +4106,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String summaryFleetMinMorale(int value) {
-    return '最低疲劳 $value';
+    return '最低士气 $value';
   }
 
   @override
   String summaryExpedition(int active, String time) {
-    return '进行中 $active/3 · 最近 $time';
+    return '进行中 $active/3 · 下次完成 $time';
   }
 
   @override
   String summaryRepair(int busy, int total, String time) {
-    return '使用中 $busy/$total · 最近 $time';
+    return '使用中 $busy/$total · 下次完成 $time';
   }
 
   @override
@@ -3860,11 +4185,323 @@ class AppLocalizationsZh extends AppLocalizations {
   String questQueryActive(int count) {
     return '$count 项查询条件已生效';
   }
+
+  @override
+  String get settingsTabRuntime => '游戏运行';
+
+  @override
+  String get settingsGroupAppearance => '基础外观';
+
+  @override
+  String get settingsGroupScreenAdaptation => '屏幕适配';
+
+  @override
+  String get settingsGroupLayoutPosition => '布局与位置';
+
+  @override
+  String get settingsGroupContentCustomization => '内容自定义';
+
+  @override
+  String get settingsGroupLayoutManagement => '布局管理';
+
+  @override
+  String get settingsOtherModuleDisplay => '其他模块显示';
+
+  @override
+  String get settingsEditInformationLayout => '信息面板布局编辑';
+
+  @override
+  String get settingsEditHdLayout => 'HD布局编辑';
+
+  @override
+  String get settingsResetMenuOrder => '恢复菜单栏顺序';
+
+  @override
+  String get settingsResetCardOrder => '恢复功能区卡片顺序';
+
+  @override
+  String get settingsGroupPerformanceRendering => '性能与画面';
+
+  @override
+  String get settingsGroupSubtitles => '字幕';
+
+  @override
+  String get settingsGroupScreenBackground => '保持运行';
+
+  @override
+  String get settingsGroupInformationCapture => '信息读取';
+
+  @override
+  String get settingsFrameRefreshConfirm => '框架刷新前确认';
+
+  @override
+  String get settingsFrameRefreshConfirmDescription => '从顶栏刷新游戏框架前显示确认对话框。';
+
+  @override
+  String get settingsFrameRefreshConfirmSaveFailed => '框架刷新确认设置保存失败，请重试。';
+
+  @override
+  String get settingsGroupDebuff => '解谜与削甲';
+
+  @override
+  String get settingsGroupShipStatusFeedback => '舰娘状态反馈';
+
+  @override
+  String get settingsGroupSystemNotifications => '系统通知';
+
+  @override
+  String get settingsEnableSystemNotifications => '启用系统通知';
+
+  @override
+  String get settingsSystemNotificationSound => '系统通知提示音';
+
+  @override
+  String get settingsSystemNotificationVibration => '系统通知振动';
+
+  @override
+  String get settingsGroupDataUpdates => '资料更新';
+
+  @override
+  String get settingsGroupDataSharingPrivacy => '数据共享与隐私';
+
+  @override
+  String get settingsGroupClearLocalData => '清理本地数据';
+
+  @override
+  String get settingsGroupAccount => '账号操作';
+
+  @override
+  String get settingsGroupDiagnosticsSupport => '诊断与支持';
+
+  @override
+  String get settingsStatusEnabled => '已开启';
+
+  @override
+  String get settingsStatusDisabled => '已关闭';
+
+  @override
+  String get settingsFleetDisplayStandard => '普通舰队卡片';
+
+  @override
+  String get settingsFleetDisplayHd => 'HD 双列舰队卡片';
+
+  @override
+  String get briefingDisplayTitle => '简报展示方式';
+
+  @override
+  String get briefingDisplayDescription =>
+      '折叠式可同时展开多个模块；标签式通过顶部标签切换模块。HD 模式下无效。';
+
+  @override
+  String get briefingDisplayAccordion => '折叠式';
+
+  @override
+  String get briefingDisplayTabs => '标签式';
+
+  @override
+  String get briefingTabForecast => '先知';
+
+  @override
+  String get briefingTabFleet => '编队';
+
+  @override
+  String get briefingTabLandBase => '陆基';
+
+  @override
+  String get briefingTabExpedition => '远征';
+
+  @override
+  String get briefingTabRepair => '入渠';
+
+  @override
+  String get briefingTabConstruction => '建造';
+
+  @override
+  String get briefingTabQuests => '任务';
+
+  @override
+  String get briefingTabPreSortie => '检查';
+
+  @override
+  String get questProgressDataTitle => '任务进度资料';
+
+  @override
+  String questProgressDataVersion(String version) {
+    return '资料版本：$version';
+  }
+
+  @override
+  String questProgressDataSource(String source) {
+    return '来源：$source';
+  }
+
+  @override
+  String get questProgressBundledSource => 'Poi（内置）';
+
+  @override
+  String get questProgressCheckUpdates => '检查任务进度资料更新';
+
+  @override
+  String get questProgressChecking => '正在检查任务进度资料…';
+
+  @override
+  String get questProgressUpToDate => '任务进度资料已经是最新版本。';
+
+  @override
+  String questProgressUpdated(String oldVersion, String newVersion) {
+    return '任务进度资料已从 $oldVersion 更新至 $newVersion，并已立即生效。';
+  }
+
+  @override
+  String get questProgressNetworkError => '无法连接任务进度资料来源，请稍后重试。';
+
+  @override
+  String get questProgressValidationError => '任务进度资料未通过校验，已保留现有版本。';
+
+  @override
+  String get questProgressStorageError => '无法保存任务进度资料，已保留现有版本。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
 class AppLocalizationsZhHant extends AppLocalizationsZh {
   AppLocalizationsZhHant() : super('zh_Hant');
+
+  @override
+  String get gameStartupCheckTitle => '啟動檢查';
+
+  @override
+  String get gameStartupCheckDescription => '顯示啟動階段、進度與連線提示。';
+
+  @override
+  String get gameStartupCheckSaveFailed => '啟動檢查設定未儲存，請重試。';
+
+  @override
+  String get gameStartupLoadingResources => '正在載入遊戲資源';
+
+  @override
+  String gameStartupResourceRequests(int count) {
+    return '$count 個請求';
+  }
+
+  @override
+  String get gameStartupPreparingStep => '準備連線';
+
+  @override
+  String get gameStartupPageStep => '入口網頁';
+
+  @override
+  String get gameStartupGameStep => '啟動遊戲';
+
+  @override
+  String get gameStartupPreparing => '正在準備連線';
+
+  @override
+  String get gameStartupPage => '正在載入入口網頁';
+
+  @override
+  String get gameStartupLoadingGame => '正在啟動遊戲';
+
+  @override
+  String get gameStartupStalled => '已 20 秒沒有新進度，可以繼續等待或重新載入。';
+
+  @override
+  String get gameStartupConnectionDetails => '連線詳情';
+
+  @override
+  String get gameStartupStageLabel => '失敗位置';
+
+  @override
+  String get gameStartupHostLabel => '主機';
+
+  @override
+  String get gameStartupCodeLabel => '錯誤碼';
+
+  @override
+  String get gameStartupCopyDetails => '複製錯誤詳情';
+
+  @override
+  String get gameStartupDetailsCopied => '已複製錯誤詳情';
+
+  @override
+  String get gameStartupCopyFailed => '複製失敗，請重試。';
+
+  @override
+  String get gameStartupLocalHttpProxyUnavailable => '無法連線至 HTTP 本機代理';
+
+  @override
+  String get gameStartupLocalHttpProxyHelp => '請確認本機代理已啟動，核對位址及連接埠後重試。';
+
+  @override
+  String get gameStartupPageNetworkError => '無法載入遊戲入口網頁';
+
+  @override
+  String get gameStartupPageAccessDenied => '遊戲入口網頁拒絕存取';
+
+  @override
+  String get gameStartupPageServerError => '遊戲入口伺服器暫時無法回應';
+
+  @override
+  String get gameStartupPageTimedOut => '遊戲頁面載入逾時，請重試。';
+
+  @override
+  String get gameStartupGadgetError => '暫時無法載入遊戲啟動指令碼';
+
+  @override
+  String gameWebViewStartupFailed(String errorType) {
+    return '遊戲頁面啟動失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewPageLoadFailed(String code) {
+    return '遊戲頁面載入失敗 [$code]，請重新載入或檢查網路。';
+  }
+
+  @override
+  String gameWebViewPagePreparationFailed(String errorType) {
+    return '遊戲頁面準備失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewCaptureModeUpdateFailed(String errorType) {
+    return '擷取模式更新失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewNetworkRetryFailed(String errorType) {
+    return '網路重試失敗：$errorType';
+  }
+
+  @override
+  String get debuffReminderTitle => '削甲提醒';
+
+  @override
+  String get debuffReminderSourcePort => '母港';
+
+  @override
+  String get debuffReminderSourceBattleResult => '戰鬥結算';
+
+  @override
+  String get debuffReminderSourceAirDefense => '基地防空';
+
+  @override
+  String debuffReminderMessage(String source) {
+    return '$source：偵測到解謎／削弱提示。';
+  }
+
+  @override
+  String get debuffReminderSectionTitle => '遊戲內提醒';
+
+  @override
+  String get debuffReminderSettingTitle => '削甲提醒';
+
+  @override
+  String get debuffReminderSettingSubtitle => '兩種方式均附帶震動；偵測到解謎／削弱提示時提醒';
+
+  @override
+  String get debuffReminderStyleDialog => '確認彈窗（預設）';
+
+  @override
+  String get debuffReminderStyleTopNotice => '頂部提醒';
 
   @override
   String get cameraAvoidanceTitle => '攝影鏡頭避讓';
@@ -3915,7 +4552,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get exitFullscreenConfirmTitle => '確定要退出遊戲全螢幕嗎？';
 
   @override
-  String get exitFullscreenConfirmDescription => '退出全螢幕後將恢復控制台與工具列顯示。';
+  String get exitFullscreenConfirmDescription => '離開全螢幕後，會再次顯示資訊面板與工具列。';
 
   @override
   String get exitFullscreenSkipConfirmation => '下次不再提醒';
@@ -3927,7 +4564,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get gameFullscreenHint => '點擊浮鈕或按返回鍵退出全螢幕；可拖動浮鈕調整位置';
 
   @override
-  String get gameFullscreenUnavailable => '無法顯示退出按鈕，已恢復一般佈局';
+  String get gameFullscreenUnavailable => '無法顯示退出按鈕，已恢復一般版面';
 
   @override
   String get questCompletionNotice => '有任務已完成';
@@ -3938,7 +4575,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get resourceTrend90d => '90天';
+  String get resourceTrend90d => '90 天';
 
   @override
   String get resourceTrendInventoryTitle => '庫存趨勢';
@@ -3978,7 +4615,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get resourceTrendPartial => '缺少期初紀錄，按首條紀錄計算增減';
+  String get resourceTrendPartial => '缺少期初紀錄，改以此時段的第一筆紀錄計算增減';
 
   @override
   String get resourceTrendInsufficient => '可比較的紀錄不足';
@@ -4020,6 +4657,12 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get telemetryAnonymousStatsTitle => '匿名裝置與使用統計';
 
   @override
+  String get telemetrySaveFailed => '設定儲存失敗，目前已停止統計。重新啟動後設定可能還原，請重試儲存。';
+
+  @override
+  String get telemetryRetrySave => '重試儲存統計設定';
+
+  @override
   String get telemetryAnonymousStatsDesc =>
       '傳送包含裝置資訊和渲染模式的匿名統計資料，以協助開發者持續最佳化與改進應用程式。不包含任何帳號或隱私資訊。';
 
@@ -4028,7 +4671,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get diagnosticPrivacyDesc =>
-      '匯出前會再次檢查內容。日誌不記錄帳號、密碼、Cookie、權杖、請求正文、回應正文、聊天內容或截圖，也不會自動上傳。';
+      '匯出前會再次檢查內容。日誌不會記錄帳號、密碼、Cookie、權杖、請求與回應的本文、聊天內容或螢幕截圖，也不會自動上傳。';
 
   @override
   String get diagnosticStatusEnabled => '正在記錄';
@@ -4189,7 +4832,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get settingsTitle => '設定';
 
   @override
-  String get layoutSettings => '介面與配置';
+  String get layoutSettings => '介面與版面配置';
 
   @override
   String get themeColorTitle => '主題色';
@@ -4204,10 +4847,28 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get themeClearSkyBlue => '晴空藍';
 
   @override
-  String get uiDisplaySizeTitle => '介面UI大小';
+  String get uiFontSizeTitle => '介面字級';
 
   @override
-  String get uiDisplaySizeDesc => '調整頂欄、導航欄與資訊欄的顯示密度';
+  String get uiFontSizeDescription => '預設跟隨系統。';
+
+  @override
+  String get uiFontSizeSystem => '預設（跟隨系統）';
+
+  @override
+  String get uiFontSizeSmall => '小';
+
+  @override
+  String get uiFontSizeMedium => '中';
+
+  @override
+  String get uiFontSizeLarge => '大';
+
+  @override
+  String get uiDisplaySizeTitle => '介面大小';
+
+  @override
+  String get uiDisplaySizeDesc => '調整頂欄、導覽列與資訊欄的顯示密度';
 
   @override
   String get uiDisplaySizeNormal => '標準';
@@ -4235,7 +4896,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get minimalResourcePositionDesc =>
-      '極簡檔手機橫屏遊戲頁的資源顯示在資訊欄頂部、遊戲上方的細橫欄，或螢幕底部的細橫欄';
+      '手機橫向遊玩時，極簡模式可將資源顯示在資訊欄頂端、遊戲畫面上方的細橫列，或螢幕底部的細橫列。';
 
   @override
   String get minimalResourcePositionPanel => '資訊欄';
@@ -4296,13 +4957,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get httpProxy => 'HTTP 代理';
 
   @override
-  String get httpProxyDesc => '連接自訂 HTTP 代理伺服器。';
+  String get httpProxyDesc => '連線至自訂 HTTP 代理伺服器。';
 
   @override
   String get socks5Proxy => 'SOCKS5 代理';
 
   @override
-  String get socks5ProxyDesc => '連接自訂 SOCKS5 代理伺服器。';
+  String get socks5ProxyDesc => '連線至自訂 SOCKS5 代理伺服器。';
 
   @override
   String get hostAddress => '主機位址 (IP 或網域)';
@@ -4416,6 +5077,40 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get fleetBrief => '艦隊簡報';
 
   @override
+  String get fleetTransportPoints => '普通（戰車）運輸量';
+
+  @override
+  String get fleetTransportOrdinary => '普通運輸';
+
+  @override
+  String get fleetTransportTank => '戰車運輸';
+
+  @override
+  String fleetTransportPairedValues(int normal, int tank) {
+    return '$normal（$tank）';
+  }
+
+  @override
+  String get fleetCombinedTransportPoints => '聯合運輸量';
+
+  @override
+  String get fleetShowTransportDetails => '查看運輸量詳情';
+
+  @override
+  String get fleetTransportContribution => '本隊基礎 TP';
+
+  @override
+  String get fleetTransportTotal => '合計';
+
+  @override
+  String get fleetTransportKinuBonus => '鬼怒改二內建加成';
+
+  @override
+  String fleetTransportRankValues(int s, int a) {
+    return 'S：$s（A：$a）';
+  }
+
+  @override
   String get expeditionBrief => '遠征簡報';
 
   @override
@@ -4450,6 +5145,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get preSortieCheck => '出擊前檢查';
+
+  @override
+  String get sortieExperience => '出擊經驗';
 
   @override
   String get sortieCheckShipsMode => '艦娘';
@@ -4491,7 +5189,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get questDesc => '任務說明';
 
   @override
-  String get baseReward => '基礎獎勵';
+  String get questRewards => '任務獎勵';
 
   @override
   String get accepted => '已接受';
@@ -4506,7 +5204,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get questDaily => '日常';
 
   @override
-  String get questWeekly => '周常';
+  String get questWeekly => '週常';
 
   @override
   String get questMonthly => '月常';
@@ -4546,10 +5244,9 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get aboutApp => '關於 ヤハギ';
 
   @override
-  String get aboutSubtitle => '版本 學習版 1.0.2 · 免責聲明 · 檢查更新';
-
-  @override
-  String get version => '版本 學習版 1.0.2';
+  String editionVersion(String number) {
+    return '學習版 $number';
+  }
 
   @override
   String get disclaimerTitle => '免責聲明 (DISCLAIMER)';
@@ -4577,6 +5274,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get openSourceLicense => '開源授權條款：MIT License';
+
+  @override
+  String get harmonyOsSansNotice =>
+      '本應用程式使用 HarmonyOS Sans 字型。© 2021 Huawei Device Co., Ltd.';
 
   @override
   String get newVersionFound => '🚀 發現新版本！';
@@ -4682,7 +5383,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
       '戰鬥結算後存在大破艦娘！請停止進擊並核對遊戲內狀態，避免進入下一場戰鬥。';
 
   @override
-  String get advanceWarningDamageControlActive => '管損有效中';
+  String get advanceWarningDamageControlActive => '大破艦均已攜帶損管';
 
   @override
   String get advanceWarningReloadGame => '重新整理遊戲';
@@ -4837,7 +5538,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get expeditionInProgress => '遠征進行中';
 
   @override
-  String get progress => '進行進度';
+  String get progress => '進度';
 
   @override
   String get unlocked => '未解鎖';
@@ -4903,13 +5604,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get noResourceRecords => '暫無資源記錄';
 
   @override
-  String get resourceTrend24h => '24小時';
+  String get resourceTrend24h => '24 小時';
 
   @override
-  String get resourceTrend7d => '7天';
+  String get resourceTrend7d => '7 天';
 
   @override
-  String get resourceTrend30d => '30天';
+  String get resourceTrend30d => '30 天';
 
   @override
   String get resourceTrendAll => '全部記錄';
@@ -4921,7 +5622,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get resourceTrendAuxGroup => '輔助資源';
 
   @override
-  String get gadgetBypass => '遊戲資源鏡像與IP限制繞行';
+  String get gadgetBypass => '遊戲資源鏡像與 IP 限制繞行';
 
   @override
   String get gadgetBypassDesc => '開啟後透過鏡像載入遊戲用戶端靜態資源。DMM 地區限制相容處理自動生效，不受此開關影響。';
@@ -4948,7 +5649,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get gadgetBypassClearCache => '清空快取';
 
   @override
-  String get gadgetBypassError => '繞行配置失敗';
+  String get gadgetBypassError => '無法設定鏡像繞行';
 
   @override
   String get gadgetBypassDiagnose => '檢查 403 與鏡像連通性';
@@ -4963,13 +5664,13 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get gadgetBypassEndpointProbe => '鏡像端點';
 
   @override
-  String get gadgetBypassKcsapi => '遊戲資料介面 (kcsapi)';
+  String get gadgetBypassKcsapi => '遊戲資料 API（kcsapi）';
 
   @override
   String get gadgetBypassReachable => '暢通';
 
   @override
-  String get gadgetBypassUnreachable => '無法連接';
+  String get gadgetBypassUnreachable => '無法連線';
 
   @override
   String get resourceTrendChart => '資源趨勢變化 (最近 100 次記錄)';
@@ -5350,7 +6051,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String capturedCount(int count) {
-    return '已擷取 $count 條';
+    return '已擷取 $count 筆';
   }
 
   @override
@@ -5369,7 +6070,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get noCookieRead => '不讀取 Cookie';
 
   @override
-  String get noCookieReadDesc => 'JS 橋接擷取介面路徑、去識別化的請求參數與回應等遊戲資料，不讀取 Cookie。';
+  String get noCookieReadDesc => 'JS 橋接會擷取遊戲 API 路徑、去識別化的請求參數和回應，不會讀取 Cookie。';
 
   @override
   String get browserIdle => '等待網頁';
@@ -5384,19 +6085,19 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get browserFailed => '網頁載入失敗';
 
   @override
-  String get capturePreparing => '正在準備遊戲介面擷取';
+  String get capturePreparing => '正在準備擷取遊戲 API 回應';
 
   @override
   String get captureReady => '擷取已就緒';
 
   @override
-  String get captureActive => '正在擷取遊戲介面';
+  String get captureActive => '正在擷取遊戲 API 回應';
 
   @override
   String get captureUnsupported => '目前 WebView 不支援跨框架擷取';
 
   @override
-  String get captureFailed => '遊戲介面擷取啟動失敗';
+  String get captureFailed => '無法開始擷取遊戲 API 回應';
 
   @override
   String get captureCheckingDesc => '正在檢查 Android WebView 擷取能力。';
@@ -5405,10 +6106,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get captureReadyDesc => '等待 /kcsapi/ 回應，遊戲仍可正常操作。';
 
   @override
-  String get portCaptureVerified => '母港介面驗證通過';
+  String get portCaptureVerified => '母港 API 已通過驗證';
 
   @override
-  String get captureReceived => '已經收到遊戲介面。';
+  String get captureReceived => '已收到遊戲 API 回應。';
 
   @override
   String captureLatest(String path) {
@@ -5635,11 +6336,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get gameRenderingModeApplied => '渲染模式已切換。';
 
   @override
-  String get gameRenderingModeFailed => '切換失敗，已保留或回退至安全模式。';
+  String get gameRenderingModeFailed => '切換失敗，已保留原設定或恢復安全模式。';
 
   @override
   String get nativeGameSurfaceSwitchRenderingModeHint =>
-      '目前裝置暫不相容此模式。請捲動左側選單，前往【設定 - 畫面與聲音】切換渲染模式。';
+      '目前裝置不支援此模式。請捲動左側選單，前往「設定」中的「遊戲執行」切換渲染模式。';
 
   @override
   String nativeGameSurfacePageInitializationFailed(
@@ -5668,14 +6369,14 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get restoreDefaultOrder => '還原預設排序';
 
   @override
-  String get sortAscending => '升序';
+  String get sortAscending => '遞增';
 
   @override
-  String get sortDescending => '降序';
+  String get sortDescending => '遞減';
 
   @override
   String sortPriority(int priority) {
-    return '第$priority優先級';
+    return '第 $priority 優先順位';
   }
 
   @override
@@ -5691,31 +6392,31 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get sortHeaderLockedHint => '點擊切換排序方向；長按或按 Shift+Enter 解除鎖定';
 
   @override
-  String get sortLockAction => '鎖定為下一優先級';
+  String get sortLockAction => '鎖定為下一個排序條件';
 
   @override
   String get sortUnlockAction => '解除目前排序鎖定';
 
   @override
-  String get settingsTabScreen => '畫面與聲音';
+  String get settingsTabScreen => '外觀與版面';
 
   @override
   String get settingsTabSound => '聲音';
 
   @override
-  String get settingsTabBattle => '戰鬥';
+  String get settingsTabBattle => '出擊與戰鬥';
 
   @override
-  String get settingsTabNotification => '通知';
+  String get settingsTabNotification => '通知與提醒';
 
   @override
-  String get settingsTabNetwork => '網路';
+  String get settingsTabNetwork => '網路與連線';
 
   @override
-  String get settingsTabData => '資料';
+  String get settingsTabData => '資料管理';
 
   @override
-  String get settingsTabAboutSupport => '關於';
+  String get settingsTabAboutSupport => '關於與支援';
 
   @override
   String get notificationSectionSystem => '系統通知狀態';
@@ -5755,7 +6456,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get notificationVibration => '震動提醒';
 
   @override
-  String get notificationSectionOngoing => '背景常駐進行中進度';
+  String get notificationSectionOngoing => '背景常駐進度通知';
 
   @override
   String get notificationOngoingLive => '常駐即時進度條卡片';
@@ -5803,7 +6504,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get notificationRepairPunctual => '準時';
 
   @override
-  String get notificationAnchorage20m => '滿 20 分鐘首輪';
+  String get notificationAnchorage20m => '20 分鐘後首次修理';
 
   @override
   String get notificationAnchorageFull => '全部修滿';
@@ -5901,6 +6602,24 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get battleLastFormationHintDesc => '抵達出擊節點時，在未卜先知中提示該點上次使用的陣形。';
+
+  @override
+  String get fleetInformationSyncTitle => '編隊資訊同步';
+
+  @override
+  String get fleetInformationSyncImmediate => '即時同步';
+
+  @override
+  String get fleetInformationSyncSettlement => '結算同步';
+
+  @override
+  String get fleetInformationSyncImmediateDesc => '收到戰鬥資料後更新編隊血量和損管消耗。';
+
+  @override
+  String get fleetInformationSyncSettlementDesc => '收到戰鬥結算後更新編隊血量和損管消耗。';
+
+  @override
+  String get fleetInformationSyncSaveFailed => '儲存失敗，請重試。';
 
   @override
   String get battleEnemyPreviewPosition => '戰前敵艦預測位置';
@@ -6141,10 +6860,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get equipmentImprovementProficiency => '改修／熟練度';
 
   @override
-  String get equipmentOfficialId => '官方ID';
+  String get equipmentOfficialId => '官方 ID';
 
   @override
-  String get equipmentInstanceId => '實例ID';
+  String get equipmentInstanceId => '實例 ID';
 
   @override
   String get equipmentUsage => '裝備情況';
@@ -6293,6 +7012,24 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get completionConditions => '完成條件';
 
   @override
+  String get questEligibleFleets => '符合編成條件的艦隊：';
+
+  @override
+  String get questNoEligibleFleet => '沒有符合條件的艦隊';
+
+  @override
+  String get questEligibleFleetFirst => '第一艦隊';
+
+  @override
+  String get questEligibleFleetSecond => '第二艦隊';
+
+  @override
+  String get questEligibleFleetThird => '第三艦隊';
+
+  @override
+  String get questEligibleFleetFourth => '第四艦隊';
+
+  @override
   String get questRelations => '任務關係';
 
   @override
@@ -6308,7 +7045,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get gameResourceCacheTitle => '遊戲資源本機快取';
 
   @override
-  String get gameResourceCacheDesc => '資源從艦隊 Collection 官方伺服器取得；快取可隨時清除。';
+  String get gameResourceCacheDesc => '遊戲資源取自《艦隊Collection》官方伺服器，快取可隨時清除。';
 
   @override
   String get gameResourceCacheNone => '暫存快取';
@@ -6393,6 +7130,25 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get gameResourceCacheWaitingForWifi => '正在等待 Wi-Fi，連線後會自動繼續下載。';
+
+  @override
+  String get gameResourceCachePreloadProxyBlocked =>
+      '串接 Kanxy 時已暫停預先下載。關閉 Kanxy VPN，並在 Yahagi 的網路設定中切回系統網路後可繼續。';
+
+  @override
+  String get gameResourceCacheManifestNotReady =>
+      '資源清單尚未就緒。請進入遊戲，等清單載入完成後再開始下載。';
+
+  @override
+  String get gameResourceCacheKanxyClearAndReload => '清除 Kanxy 快取並重新載入遊戲';
+
+  @override
+  String get gameResourceCacheKanxyReloaded =>
+      '已清除 Yahagi 的 Kanxy 資源快取並重新載入遊戲。';
+
+  @override
+  String get gameResourceCacheKanxyCleared =>
+      '已清除 Yahagi 的 Kanxy 資源快取，請手動重新載入遊戲。';
 
   @override
   String get gameResourceCacheClearConfirmTitle => '清除遊戲資源快取？';
@@ -6537,7 +7293,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get kcwikiReportTitle => '協助 KCWiki 收集資料';
 
   @override
-  String get kcwikiReportDisabledDesc => '預設關閉。關閉時不收集、不組包、不連線，也不影響遊戲和本機功能。';
+  String get kcwikiReportDisabledDesc => '預設關閉。關閉時不會收集、打包或傳送資料，遊戲與本機功能仍可正常使用。';
 
   @override
   String get kcwikiReportEnabledDesc => '已開啟；僅傳送帶路、任務前置、戰鬥、友軍、陸航／空襲和改修資料。';
@@ -7253,28 +8009,73 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get menuPositionRight => '右';
 
   @override
-  String get topNoticeSectionTitle => '頂欄消息通知';
+  String get topNoticeSectionTitle => '頂欄通知設定';
 
   @override
   String get topNoticeEnabledTitle => '頂欄通知';
 
   @override
-  String get topNoticeEnabledSubtitle => '在頂欄「ヤハギ」右側顯示開發、改修、出擊檢查與任務完成提示';
+  String get topNoticeEnabledSubtitle => '在「ヤハギ」右側顯示遊戲提醒';
 
   @override
   String get topNoticeDurationTitle => '提示停留時間';
 
   @override
-  String get topNoticeDurationSubtitle => '消息氣泡彈出後無操作自動收起的時長';
+  String get topNoticeDurationSubtitle => '通知出現後，若未操作，會在指定時間後自動收起。';
 
   @override
-  String get topNoticeDuration5s => '5 秒 (默認)';
+  String get topNoticeDuration5s => '5 秒（預設）';
 
   @override
   String get topNoticeDuration10s => '10 秒';
 
   @override
   String get topNoticeDuration15s => '15 秒';
+
+  @override
+  String get topNoticeGroupFleet => '出擊與遠征';
+
+  @override
+  String get topNoticeGroupOperation => '操作結果';
+
+  @override
+  String get topNoticeGroupOther => '其他提醒';
+
+  @override
+  String get topNoticeKindSortieHeavyDamage => '出擊大破提醒';
+
+  @override
+  String get topNoticeKindSortieSupply => '出擊補給提醒';
+
+  @override
+  String get topNoticeKindExpeditionHeavyDamage => '遠征大破提醒';
+
+  @override
+  String get topNoticeKindExpeditionSupply => '遠征補給提醒';
+
+  @override
+  String get topNoticeKindExpeditionSuccess => '遠征成功提醒';
+
+  @override
+  String get topNoticeKindSortieCapacity => '出擊容量提醒';
+
+  @override
+  String get topNoticeKindEquipmentDevelopment => '裝備開發';
+
+  @override
+  String get topNoticeKindEquipmentImprovement => '裝備改修';
+
+  @override
+  String get topNoticeKindModernization => '近代化改修';
+
+  @override
+  String get topNoticeKindMarriage => '誓約';
+
+  @override
+  String get topNoticeKindPracticeExperience => '演習經驗';
+
+  @override
+  String get topNoticeKindQuestCompletion => '任務達成';
 
   @override
   String questCompletionSingleNotice(String title) {
@@ -7407,7 +8208,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   }
 
   @override
-  String get noticeSortieReasonUnresupplied => '未補滿補給';
+  String get noticeSortieReasonUnresupplied => '尚未完成補給';
 
   @override
   String get noticeSortieReasonFatigue => '艦娘疲勞 (黃臉/紅臉)';
@@ -7417,6 +8218,31 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get noticeSortieReasonExpansionSlot => '補強增設插槽閒置';
+
+  @override
+  String noticeSortieHeavyDamage(String fleets) {
+    return '出擊提醒：第 $fleets 艦隊有大破艦';
+  }
+
+  @override
+  String noticeSortieSupplyWarning(String fleets) {
+    return '出擊提醒：第 $fleets 艦隊尚未補給';
+  }
+
+  @override
+  String noticeExpeditionHeavyDamage(String fleets) {
+    return '遠征提醒：第 $fleets 艦隊有大破艦';
+  }
+
+  @override
+  String noticeExpeditionPossibleFailure(int fleet, String expedition) {
+    return '第 $fleet 艦隊執行的 $expedition 號遠征可能失敗';
+  }
+
+  @override
+  String noticeExpeditionSupplyWarning(String fleets) {
+    return '遠征提醒：第 $fleets 艦隊尚未補給';
+  }
 
   @override
   String get lockUi => '鎖定介面';
@@ -7449,7 +8275,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get expCalcShip => '艦娘';
 
   @override
-  String get expCalcCurrentLevel => '現在等級';
+  String get expCalcCurrentLevel => '目前等級';
 
   @override
   String get expCalcTargetLevel => '目標等級';
@@ -7479,7 +8305,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get expCalcBattle => '戰鬥';
 
   @override
-  String get expCalcEmptyTrackList => '暫無練級追蹤計劃，點擊上方 ＋ 新增';
+  String get expCalcEmptyTrackList => '目前沒有練等計畫，點選上方的 ＋ 即可新增';
 
   @override
   String get expCalcBaseExpHelpTitle => '常用海域基本經驗參考';
@@ -7527,10 +8353,10 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get expCalcTableView => '表格';
 
   @override
-  String get expCalcTrackListTitle => '練級追蹤列表';
+  String get expCalcTrackListTitle => '練等追蹤清單';
 
   @override
-  String get expCalcAutoSyncHint => '母港數據變動時自動更新剩餘經驗與場次';
+  String get expCalcAutoSyncHint => '母港資料更新時，自動重新計算剩餘經驗與場次';
 
   @override
   String get expCalcDelete => '刪除';
@@ -7566,7 +8392,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get customFontDescription => '匯入喜歡的字型，預覽後套用。支援 TTF、OTF，最大 32 MB。';
 
   @override
-  String get customFontDefault => '預設字型（跟隨介面語言）';
+  String get customFontDefault => '預設字型（系統字級）';
 
   @override
   String get customFontImport => '匯入字型';
@@ -7612,7 +8438,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get browserMenuMute => '靜音';
 
   @override
-  String get browserMenuUnmute => '開聲音';
+  String get browserMenuUnmute => '取消靜音';
 
   @override
   String get browserMenuScreenshot => '截圖';
@@ -7624,7 +8450,7 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String get browserMenuFullscreen => '全螢幕';
 
   @override
-  String get browserMenuHome => '主頁';
+  String get browserMenuHome => '首頁';
 
   @override
   String get browserMenuDismissHint => '點擊空白處關閉';
@@ -7641,17 +8467,17 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String summaryFleetMinMorale(int value) {
-    return '最低疲勞 $value';
+    return '最低士氣 $value';
   }
 
   @override
   String summaryExpedition(int active, String time) {
-    return '進行中 $active/3 · 最近 $time';
+    return '進行中 $active/3 · 下次歸還 $time';
   }
 
   @override
   String summaryRepair(int busy, int total, String time) {
-    return '使用中 $busy/$total · 最近 $time';
+    return '使用中 $busy/$total · 距下次修復 $time';
   }
 
   @override
@@ -7720,4 +8546,179 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
   String questQueryActive(int count) {
     return '$count 項查詢條件已生效';
   }
+
+  @override
+  String get settingsTabRuntime => '遊戲執行';
+
+  @override
+  String get settingsGroupAppearance => '基本外觀';
+
+  @override
+  String get settingsGroupScreenAdaptation => '螢幕適配';
+
+  @override
+  String get settingsGroupLayoutPosition => '版面與位置';
+
+  @override
+  String get settingsGroupContentCustomization => '內容自訂';
+
+  @override
+  String get settingsGroupLayoutManagement => '版面管理';
+
+  @override
+  String get settingsOtherModuleDisplay => '其他模組顯示';
+
+  @override
+  String get settingsEditInformationLayout => '編輯資訊面板版面';
+
+  @override
+  String get settingsEditHdLayout => '編輯 HD 版面';
+
+  @override
+  String get settingsResetMenuOrder => '還原選單列順序';
+
+  @override
+  String get settingsResetCardOrder => '還原功能區卡片順序';
+
+  @override
+  String get settingsGroupPerformanceRendering => '效能與畫面';
+
+  @override
+  String get settingsGroupSubtitles => '字幕';
+
+  @override
+  String get settingsGroupScreenBackground => '保持執行';
+
+  @override
+  String get settingsGroupInformationCapture => '資訊讀取';
+
+  @override
+  String get settingsFrameRefreshConfirm => '框架重新整理前確認';
+
+  @override
+  String get settingsFrameRefreshConfirmDescription => '從頂欄重新整理遊戲框架前顯示確認對話框。';
+
+  @override
+  String get settingsFrameRefreshConfirmSaveFailed => '框架重新整理確認設定儲存失敗，請重試。';
+
+  @override
+  String get settingsGroupDebuff => '解謎與削甲';
+
+  @override
+  String get settingsGroupShipStatusFeedback => '艦娘狀態回饋';
+
+  @override
+  String get settingsGroupSystemNotifications => '系統通知';
+
+  @override
+  String get settingsEnableSystemNotifications => '啟用系統通知';
+
+  @override
+  String get settingsSystemNotificationSound => '系統通知提示音';
+
+  @override
+  String get settingsSystemNotificationVibration => '系統通知震動';
+
+  @override
+  String get settingsGroupDataUpdates => '資料更新';
+
+  @override
+  String get settingsGroupDataSharingPrivacy => '資料分享與隱私';
+
+  @override
+  String get settingsGroupClearLocalData => '清理本機資料';
+
+  @override
+  String get settingsGroupAccount => '帳號操作';
+
+  @override
+  String get settingsGroupDiagnosticsSupport => '診斷與支援';
+
+  @override
+  String get settingsStatusEnabled => '已開啟';
+
+  @override
+  String get settingsStatusDisabled => '已關閉';
+
+  @override
+  String get settingsFleetDisplayStandard => '一般艦隊卡片';
+
+  @override
+  String get settingsFleetDisplayHd => 'HD 雙欄艦隊卡片';
+
+  @override
+  String get briefingDisplayTitle => '簡報展示方式';
+
+  @override
+  String get briefingDisplayDescription =>
+      '摺疊式可同時展開多個模組；分頁式透過頂部分頁切換模組。HD 模式下無效。';
+
+  @override
+  String get briefingDisplayAccordion => '摺疊式';
+
+  @override
+  String get briefingDisplayTabs => '分頁式';
+
+  @override
+  String get briefingTabForecast => '先知';
+
+  @override
+  String get briefingTabFleet => '編隊';
+
+  @override
+  String get briefingTabLandBase => '陸基';
+
+  @override
+  String get briefingTabExpedition => '遠征';
+
+  @override
+  String get briefingTabRepair => '入渠';
+
+  @override
+  String get briefingTabConstruction => '建造';
+
+  @override
+  String get briefingTabQuests => '任務';
+
+  @override
+  String get briefingTabPreSortie => '檢查';
+
+  @override
+  String get questProgressDataTitle => '任務進度資料';
+
+  @override
+  String questProgressDataVersion(String version) {
+    return '資料版本：$version';
+  }
+
+  @override
+  String questProgressDataSource(String source) {
+    return '來源：$source';
+  }
+
+  @override
+  String get questProgressBundledSource => 'Poi（內建）';
+
+  @override
+  String get questProgressCheckUpdates => '檢查任務進度資料更新';
+
+  @override
+  String get questProgressChecking => '正在檢查任務進度資料…';
+
+  @override
+  String get questProgressUpToDate => '任務進度資料已是最新版本。';
+
+  @override
+  String questProgressUpdated(String oldVersion, String newVersion) {
+    return '任務進度資料已從 $oldVersion 更新至 $newVersion，並已立即生效。';
+  }
+
+  @override
+  String get questProgressNetworkError => '無法連線至任務進度資料來源，請稍後再試。';
+
+  @override
+  String get questProgressValidationError => '任務進度資料未通過驗證，已保留現有版本。';
+
+  @override
+  String get questProgressStorageError => '無法儲存任務進度資料，已保留現有版本。';
 }

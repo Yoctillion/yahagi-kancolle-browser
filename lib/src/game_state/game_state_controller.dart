@@ -7,6 +7,7 @@ import '../account/shared_game_data.dart';
 import '../bridge/captured_api_event.dart';
 import '../quest/quest_store.dart';
 import '../quest/quest_progress_engine.dart';
+import '../quest/quest_progress_rules.dart';
 import '../battle/battle_models.dart';
 import '../battle/sortie_damage_control_ledger.dart';
 import '../performance/frame_notification_coalescer.dart';
@@ -50,6 +51,7 @@ final class GameStateController extends ChangeNotifier
   final GameStateReducer _reducer;
   final LogbookEventRecorder _logbookRecorder;
   final FrameNotificationCoalescer _captureNotifications;
+  final ChangeNotifier _notificationChanges = ChangeNotifier();
   final TimerMechanicsService _timerService;
   final QuestStore? questStore;
   final QuestProgressEngine? questProgress;
@@ -85,6 +87,7 @@ final class GameStateController extends ChangeNotifier
     if (identical(scope, _accountScope)) return;
     _accountScope = scope;
     _sortieConsumptions.clear();
+    _fleetBattleDisplayHold = null;
     _captureContinuityInterrupted = false;
     _sortieCaptureDocumentId = null;
     _hasAcceptedLiveEvent = true;
@@ -109,7 +112,10 @@ final class GameStateController extends ChangeNotifier
         _state,
         DateTime.now().toUtc(),
       );
-      if (_isCurrent(scope)) _state = restored;
+      if (_isCurrent(scope) && !identical(restored, _state)) {
+        _state = restored;
+        notifyListeners();
+      }
     }
   }
 
@@ -226,6 +232,35 @@ final class GameStateController extends ChangeNotifier
     notifyListeners();
   }
 
+  /// Keep a rule replacement in the same order as captured game responses.
+  Future<void> updateQuestProgressGoals(Map<int, QuestProgressGoal> goals) {
+    final operation = _queue.then((_) async {
+      await _initialization;
+      if (_disposed || questProgress == null) return;
+      final scope = accountSession?.current;
+      final previous = _state;
+      final next = await questProgress!.replaceGoals(
+        previous,
+        goals,
+        DateTime.now().toUtc(),
+      );
+      if (!_isCurrent(scope) || _state.memberId != previous.memberId) return;
+      _state = next;
+      _lastError = null;
+      notifyListeners();
+      // The progress engine owns the durable counters. These view caches are
+      // best effort, just as when restoring them during startup.
+      try {
+        await _questsFor(next.memberId)?.saveQuests(next.quests);
+        if (_isCurrent(scope)) gameStateStore?.save(next);
+      } catch (_) {}
+    });
+    // Expose adoption errors to the updater while keeping later API events
+    // usable even if a replacement fails.
+    _queue = operation.catchError((Object _) {});
+    return operation;
+  }
+
   GameState _state;
   Future<void> _queue = Future<void>.value();
   Future<void> _logbookQueue = Future<void>.value();
@@ -234,8 +269,52 @@ final class GameStateController extends ChangeNotifier
   String? _lastUpdatedPath;
   bool _disposed = false;
   bool _hasAcceptedLiveEvent;
+  bool _deferFleetBattleDisplay = false;
+  _FleetBattleDisplayHold? _fleetBattleDisplayHold;
 
   GameState get state => _state;
+
+  /// The display hold applies only to the fleet views, never to safety checks.
+  GameState get fleetDisplayState {
+    return _fleetBattleDisplayHold?.project(_state, _reducer) ?? _state;
+  }
+
+  void setDeferFleetBattleDisplay(bool defer) {
+    if (_deferFleetBattleDisplay == defer) return;
+    _deferFleetBattleDisplay = defer;
+    if (!defer && _fleetBattleDisplayHold != null) {
+      _fleetBattleDisplayHold = null;
+      _notifyUiListeners();
+    }
+  }
+
+  void beginFleetBattleDisplay(Iterable<int> shipIds) {
+    if (_disposed || !_deferFleetBattleDisplay || shipIds.isEmpty) return;
+    _fleetBattleDisplayHold ??= _FleetBattleDisplayHold(
+      _state,
+      shipIds.toSet(),
+    );
+  }
+
+  void settleFleetBattleDisplay() {
+    final hold = _fleetBattleDisplayHold;
+    if (hold == null) return;
+    final continuityGeneration = _captureContinuityGeneration;
+    // Let pending HP and damage-control writes finish before revealing them.
+    _queue = _queue.then((_) {
+      if (_disposed ||
+          continuityGeneration != _captureContinuityGeneration ||
+          _fleetBattleDisplayHold != hold) {
+        return;
+      }
+      _fleetBattleDisplayHold = null;
+      _captureNotifications.schedule(_notifyUiListeners);
+    });
+  }
+
+  /// State changes for notification scheduling, independent of UI frames.
+  Listenable get notificationChanges => _notificationChanges;
+
   String? get lastError => _lastError;
   String? get lastUpdatedPath => _lastUpdatedPath;
   TimerMechanicsService get timerService => _timerService;
@@ -251,9 +330,32 @@ final class GameStateController extends ChangeNotifier
   String? get lastLogbookError => _lastLogbookError;
 
   @override
+  void notifyListeners() {
+    if (_disposed) return;
+    _notificationChanges.notifyListeners();
+    _notifyUiListeners();
+  }
+
+  // A rendered frame must not rebroadcast a state already sent to scheduling.
+  void _notifyUiListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  void _notifyCapturedStateChange() {
+    if (_disposed) return;
+    _notificationChanges.notifyListeners();
+    _captureNotifications.schedule(_notifyUiListeners);
+  }
+
+  @override
   void interruptCaptureContinuity() {
     _captureContinuityGeneration++;
     _captureContinuityInterrupted = true;
+    // After a capture gap there may be no matching settlement to release it.
+    if (_fleetBattleDisplayHold != null) {
+      _fleetBattleDisplayHold = null;
+      _captureNotifications.schedule(_notifyUiListeners);
+    }
   }
 
   bool _preservesInterruptedConsumptions(CapturedApiEvent event) =>
@@ -451,6 +553,12 @@ final class GameStateController extends ChangeNotifier
           _captureContinuityInterrupted = false;
           _sortieCaptureDocumentId = null;
         }
+        if (resetsConsumptions ||
+            event.path == '/kcsapi/api_req_map/start' ||
+            event.path == '/kcsapi/api_req_map/next' ||
+            event.path == '/kcsapi/api_req_map/air_raid') {
+          _fleetBattleDisplayHold = null;
+        }
         if (next.combatState.isActive && event.captureDocumentId != null) {
           _sortieCaptureDocumentId = event.captureDocumentId;
         }
@@ -463,7 +571,13 @@ final class GameStateController extends ChangeNotifier
           _state = next;
           _lastUpdatedPath = event.path;
           _lastError = null;
-          _captureNotifications.schedule(notifyListeners);
+          // Goal transitions must be observed before a following response can
+          // claim/remove the task. Ordinary UI updates still coalesce by frame.
+          if (_reachedQuestGoal(previous, next, event.capturedAt)) {
+            notifyListeners();
+          } else {
+            _notifyCapturedStateChange();
+          }
 
           if ((event.path.contains('/api_get_member/questlist') ||
                   event.path.contains('/api_req_quest/clearitemget') ||
@@ -487,10 +601,38 @@ final class GameStateController extends ChangeNotifier
       } catch (error) {
         if (!_isCurrent(scope)) return;
         _lastError = '游戏数据解析失败（${error.runtimeType}）';
-        _captureNotifications.schedule(notifyListeners);
+        _captureNotifications.schedule(_notifyUiListeners);
       }
     });
   }
+
+  bool _reachedQuestGoal(GameState previous, GameState next, DateTime now) {
+    if (previous.memberId != next.memberId) return false;
+    for (final quest in next.quests.values) {
+      if (!quest.isAccepted || !_isCurrentQuestPeriod(quest, now)) continue;
+      var before = previous.quests[quest.id];
+      if (before != null && !_isCurrentQuestPeriod(before, now)) before = null;
+      if (quest.isCompleted &&
+          (before == null || !before.isAccepted || !before.isCompleted)) {
+        return true;
+      }
+      if (_hasFullQuestCount(quest) && !_hasFullQuestCount(before)) return true;
+    }
+    return false;
+  }
+
+  bool _isCurrentQuestPeriod(GameQuest quest, DateTime now) =>
+      !quest.isExpired(now) &&
+      (questProgress == null ||
+          quest.updatedAt == null ||
+          questProgress!.periodFor(quest, quest.updatedAt!) ==
+              questProgress!.periodFor(quest, now));
+
+  bool _hasFullQuestCount(GameQuest? quest) =>
+      quest != null &&
+      quest.isAccepted &&
+      (quest.progressRequired ?? 0) > 0 &&
+      (quest.progressCurrent ?? 0) >= quest.progressRequired!;
 
   void applyFriendlyBattleHp(Map<int, int> hpByShipId, DateTime capturedAt) {
     if (_disposed || hpByShipId.isEmpty) return;
@@ -519,7 +661,7 @@ final class GameStateController extends ChangeNotifier
       );
       if (identical(next, previous)) return;
       _state = next;
-      _captureNotifications.schedule(notifyListeners);
+      _notifyCapturedStateChange();
       gameStateStore?.save(next);
     });
   }
@@ -546,7 +688,7 @@ final class GameStateController extends ChangeNotifier
       );
       if (identical(next, previous)) return;
       _state = next;
-      _captureNotifications.schedule(notifyListeners);
+      _notifyCapturedStateChange();
       gameStateStore?.save(next);
     });
   }
@@ -558,9 +700,29 @@ final class GameStateController extends ChangeNotifier
     _expirationTimer?.cancel();
     _disposed = true;
     _captureNotifications.dispose();
+    _notificationChanges.dispose();
     if (gameStateStore != null) {
       unawaited(gameStateStore!.flush());
     }
     super.dispose();
+  }
+}
+
+final class _FleetBattleDisplayHold {
+  _FleetBattleDisplayHold(this.baseline, this.shipIds)
+    : _source = baseline,
+      _display = baseline;
+
+  final GameState baseline;
+  final Set<int> shipIds;
+  GameState _source;
+  GameState _display;
+
+  GameState project(GameState state, GameStateReducer reducer) {
+    if (!identical(state, _source)) {
+      _display = reducer.projectFleetBattleDisplay(state, baseline, shipIds);
+      _source = state;
+    }
+    return _display;
   }
 }

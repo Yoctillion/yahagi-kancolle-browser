@@ -33,7 +33,9 @@
 | プラットフォーム | 入手方法と注意点 |
 | --- | --- |
 | Android | 本プロジェクトが主に保守しているバージョンです。リリースページから APK をダウンロードしてインストールしてください。 |
-| iOS | [Kutinana](https://github.com/Kutinana) 氏によるサードパーティー移植版の IPA をリリースページで提供しています。インストール方法、対応機能、保守状況は、各バージョンのリリース説明をご確認ください。 |
+| iOS | [Kutinana](https://github.com/Kutinana) 氏によるサードパーティー移植版です。[リリースページ](https://github.com/yamatosaki/yahagi-kancolle-browser/releases)から IPA をダウンロードしてサイドロードするほか、[TestFlight 公開テスト](https://testflight.apple.com/join/WWU4StEm)からもインストールできます。インストール方法、対応機能、保守状況は、各バージョンのリリース説明をご確認ください。 |
+
+TestFlight 公開テストを利用するには、先に Apple 公式の TestFlight アプリをインストールしてください。募集枠と有効期限は、招待ページまたは TestFlight の表示をご確認ください。
 
 Android 版を更新する際は、リリース説明に従って上書きインストールしてください。アプリのアンインストール、アプリデータの消去、端末の変更を行う前に、残しておきたい航海日誌と編成記録をエクスポートしてください。
 
@@ -207,7 +209,7 @@ DMM の入口に加え、実験的な OOI のサードパーティー接続も�
 
 ヤハギはオープンソースで開発されています。Issue や Pull Request を通じた機能改善、互換性テスト、ドキュメント、翻訳へのご協力を歓迎します。
 
-ソースからのビルドやテストについては、[ビルド・検証ガイド（簡体字中国語）](BUILDING.md) をご覧ください。開発に参加する前に、[コントリビューションガイド](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/CONTRIBUTING.md) と [セキュリティポリシー](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md) をご確認ください。
+ソースからのビルド、テスト、Fork 先の GitHub Actions による APK 作成については、[ビルド・検証ガイド（English）](BUILDING.en.md) をご覧ください。画面やリソースの変更、独立版の開発については、[カスタマイズガイド（English）](CUSTOMIZING.en.md) をご覧ください。開発に参加する前に、[コントリビューションガイド](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/CONTRIBUTING.md) と [セキュリティポリシー](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md) をご確認ください。
 
 ソースコードには [MIT License](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/LICENSE) が適用されます。サードパーティーのフォント、依存ライブラリ、素材については [THIRD_PARTY_NOTICES](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/THIRD_PARTY_NOTICES) をご確認ください。
 

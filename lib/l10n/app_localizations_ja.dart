@@ -9,6 +9,145 @@ class AppLocalizationsJa extends AppLocalizations {
   AppLocalizationsJa([String locale = 'ja']) : super(locale);
 
   @override
+  String get gameStartupCheckTitle => '起動チェック';
+
+  @override
+  String get gameStartupCheckDescription => '起動の各段階と進捗、接続に関する案内を表示します。';
+
+  @override
+  String get gameStartupCheckSaveFailed => '起動チェックの設定を保存できませんでした。もう一度お試しください。';
+
+  @override
+  String get gameStartupLoadingResources => 'ゲームリソースを読み込み中';
+
+  @override
+  String gameStartupResourceRequests(int count) {
+    return '$count 件のリクエスト';
+  }
+
+  @override
+  String get gameStartupPreparingStep => '接続準備';
+
+  @override
+  String get gameStartupPageStep => '起動画面';
+
+  @override
+  String get gameStartupGameStep => 'ゲーム起動';
+
+  @override
+  String get gameStartupPreparing => '接続を準備しています';
+
+  @override
+  String get gameStartupPage => '起動画面を読み込んでいます';
+
+  @override
+  String get gameStartupLoadingGame => 'ゲームを起動しています';
+
+  @override
+  String get gameStartupStalled => '20 秒間読み込みが進んでいません。そのまま待つか、再読み込みできます。';
+
+  @override
+  String get gameStartupConnectionDetails => '接続の詳細';
+
+  @override
+  String get gameStartupStageLabel => '失敗した段階';
+
+  @override
+  String get gameStartupHostLabel => 'ホスト';
+
+  @override
+  String get gameStartupCodeLabel => 'エラーコード';
+
+  @override
+  String get gameStartupCopyDetails => 'エラーの詳細をコピー';
+
+  @override
+  String get gameStartupDetailsCopied => 'エラーの詳細をコピーしました';
+
+  @override
+  String get gameStartupCopyFailed => 'コピーできませんでした。もう一度お試しください。';
+
+  @override
+  String get gameStartupLocalHttpProxyUnavailable => 'ローカル HTTP プロキシに接続できません';
+
+  @override
+  String get gameStartupLocalHttpProxyHelp =>
+      'ローカルプロキシが起動していることと、アドレスとポートの設定を確認してから再試行してください。';
+
+  @override
+  String get gameStartupPageNetworkError => 'ゲームの起動画面を読み込めません';
+
+  @override
+  String get gameStartupPageAccessDenied => 'ゲームの起動画面へのアクセスが拒否されました';
+
+  @override
+  String get gameStartupPageServerError => 'ゲームの起動サーバーが一時的に応答できません';
+
+  @override
+  String get gameStartupPageTimedOut => 'ゲームページの読み込みがタイムアウトしました。もう一度お試しください。';
+
+  @override
+  String get gameStartupGadgetError => 'ゲームの起動スクリプトを読み込めません';
+
+  @override
+  String gameWebViewStartupFailed(String errorType) {
+    return 'ゲームページの起動に失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewPageLoadFailed(String code) {
+    return 'ゲームページの読み込みに失敗 [$code]。再読み込みするかネットワークを確認してください。';
+  }
+
+  @override
+  String gameWebViewPagePreparationFailed(String errorType) {
+    return 'ゲームページの準備に失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewCaptureModeUpdateFailed(String errorType) {
+    return 'キャプチャモードの更新に失敗：$errorType';
+  }
+
+  @override
+  String gameWebViewNetworkRetryFailed(String errorType) {
+    return 'ネットワークの再試行に失敗：$errorType';
+  }
+
+  @override
+  String get debuffReminderTitle => '装甲破砕通知';
+
+  @override
+  String get debuffReminderSourcePort => '母港';
+
+  @override
+  String get debuffReminderSourceBattleResult => '戦闘結果';
+
+  @override
+  String get debuffReminderSourceAirDefense => '基地防空';
+
+  @override
+  String debuffReminderMessage(String source) {
+    return '$source：ギミック解除・装甲破砕の合図を検出しました。';
+  }
+
+  @override
+  String get debuffReminderSectionTitle => 'ゲーム内リマインダー';
+
+  @override
+  String get debuffReminderSettingTitle => '装甲破砕リマインダー';
+
+  @override
+  String get debuffReminderSettingSubtitle =>
+      'ギミック解除・装甲破砕の合図を検出すると通知します。どちらの通知方法でも端末が振動します。';
+
+  @override
+  String get debuffReminderStyleDialog => '確認ダイアログ（初期設定）';
+
+  @override
+  String get debuffReminderStyleTopNotice => '上部のお知らせ';
+
+  @override
   String get cameraAvoidanceTitle => 'カメラ回避';
 
   @override
@@ -142,7 +281,8 @@ class AppLocalizationsJa extends AppLocalizations {
   String get resourceTrendExpand => 'グラフを拡大';
 
   @override
-  String get resourceTrendSampled => '長期間のグラフは極値を保持し、選択時は実際の抽出記録を表示';
+  String get resourceTrendSampled =>
+      '長期間のグラフでも山と谷を残して表示します。指で選ぶと、その時点の実際の記録値を確認できます。';
 
   @override
   String get resourceTrendLocalScale => '縦軸は在庫の範囲に合わせて拡大・縮小';
@@ -162,6 +302,13 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get telemetryAnonymousStatsTitle => '匿名の端末および利用統計';
+
+  @override
+  String get telemetrySaveFailed =>
+      '設定を保存できなかったため、統計を停止しています。再起動すると以前の設定に戻る可能性があります。保存を再試行してください。';
+
+  @override
+  String get telemetryRetrySave => '統計設定の保存を再試行';
 
   @override
   String get telemetryAnonymousStatsDesc =>
@@ -349,6 +496,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get themeClearSkyBlue => 'スカイブルー';
 
   @override
+  String get uiFontSizeTitle => '画面の文字サイズ';
+
+  @override
+  String get uiFontSizeDescription => '標準はシステム設定に従います。';
+
+  @override
+  String get uiFontSizeSystem => '標準（システムに従う）';
+
+  @override
+  String get uiFontSizeSmall => '小';
+
+  @override
+  String get uiFontSizeMedium => '中';
+
+  @override
+  String get uiFontSizeLarge => '大';
+
+  @override
   String get uiDisplaySizeTitle => 'UIの表示サイズ';
 
   @override
@@ -380,7 +545,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get minimalResourcePositionDesc =>
-      'ミニマルでスマートフォン横向き時、ゲームページの資源を情報バー上部、ゲーム上の細いバー、または画面下部の細いバーに表示します';
+      'ミニマル表示でスマートフォンを横向きにしたときの資源の表示位置を選びます。情報バーの上部、ゲーム画面の上、または画面下部に表示できます。';
 
   @override
   String get minimalResourcePositionPanel => '情報バー';
@@ -507,7 +672,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get clearQuestCacheDesc =>
-      'ローカルにキャッシュされた個人情報除去済みの任務データを消去します。アプリ再起動後にゲーム内の任務画面で再取得する必要があります。';
+      '端末に保存された個人情報を除いた任務データを消去します。アプリを再起動し、ゲーム内の任務画面を開くと再取得できます。';
 
   @override
   String get clearWebCache => 'ブラウザのWebキャッシュを消去';
@@ -564,6 +729,40 @@ class AppLocalizationsJa extends AppLocalizations {
   String get fleetBrief => '編成情報';
 
   @override
+  String get fleetTransportPoints => '通常（戦車）輸送量';
+
+  @override
+  String get fleetTransportOrdinary => '通常輸送';
+
+  @override
+  String get fleetTransportTank => '戦車輸送';
+
+  @override
+  String fleetTransportPairedValues(int normal, int tank) {
+    return '$normal（$tank）';
+  }
+
+  @override
+  String get fleetCombinedTransportPoints => '連合輸送量';
+
+  @override
+  String get fleetShowTransportDetails => '輸送量の詳細を表示';
+
+  @override
+  String get fleetTransportContribution => '艦隊基礎TP';
+
+  @override
+  String get fleetTransportTotal => '合計';
+
+  @override
+  String get fleetTransportKinuBonus => '鬼怒改二の内蔵補正';
+
+  @override
+  String fleetTransportRankValues(int s, int a) {
+    return 'S：$s（A：$a）';
+  }
+
+  @override
   String get expeditionBrief => '遠征情報';
 
   @override
@@ -597,7 +796,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get questBrief => '任務情報';
 
   @override
-  String get preSortieCheck => '出撃前検査';
+  String get preSortieCheck => '出撃前チェック';
+
+  @override
+  String get sortieExperience => '出撃経験値';
 
   @override
   String get sortieCheckShipsMode => '艦娘';
@@ -639,7 +841,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get questDesc => '任務詳細';
 
   @override
-  String get baseReward => '基本報酬';
+  String get questRewards => '任務報酬';
 
   @override
   String get accepted => '受注済';
@@ -691,13 +893,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gameSound => 'ゲームのサウンド';
 
   @override
-  String get aboutApp => 'ヤハギ について';
+  String get aboutApp => 'ヤハギについて';
 
   @override
-  String get aboutSubtitle => 'バージョン 学習版 1.0.2 · 免責事項 · 更新の確認';
-
-  @override
-  String get version => 'バージョン 学習版 1.0.2';
+  String editionVersion(String number) {
+    return '学習版 $number';
+  }
 
   @override
   String get disclaimerTitle => '免責事項 (DISCLAIMER)';
@@ -725,6 +926,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get openSourceLicense => 'ライセンス: MIT License';
+
+  @override
+  String get harmonyOsSansNotice =>
+      'このアプリは HarmonyOS Sans フォントを使用しています。© 2021 Huawei Device Co., Ltd.';
 
   @override
   String get newVersionFound => '🚀 新しいバージョンが見つかりました！';
@@ -788,7 +993,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get advanceWarningSmartDescription =>
-      '全大破艦の残存ダメコンを確認できれば上部通知、それ以外は確認ダイアログ。';
+      '大破艦すべてに使用可能なダメコンが残っていると確認できた場合は上部に通知し、それ以外は確認ダイアログを表示します。';
 
   @override
   String get advanceWarningAlwaysConfirmDescription => '大破を検出すると確認ダイアログを表示。';
@@ -825,14 +1030,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get postBattleDamageControlEquippedBody =>
-      '戦闘結果の後に大破艦があります。艦船と残りのダメコンを確認してください。';
+      '戦闘終了時点で大破している艦がいます。該当艦と残りのダメコンを確認してください。';
 
   @override
   String get postBattleDamageControlDangerBody =>
-      '戦闘結果の後に大破艦があります！進撃を止め、次の戦闘に入る前にゲーム内の状態を確認してください。';
+      '戦闘終了時点で大破している艦がいます！ 次の戦闘に進まず、ゲーム画面で状態を確認してください。';
 
   @override
-  String get advanceWarningDamageControlActive => 'ダメコン有効中';
+  String get advanceWarningDamageControlActive => '大破艦にダメコン装備あり';
 
   @override
   String get advanceWarningReloadGame => 'ゲーム再読み込み';
@@ -884,7 +1089,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get logbookCleared => '航海日誌データをすべて消去しました';
 
   @override
-  String get antiCatbomb => '通信エラー保護 (防猫)';
+  String get antiCatbomb => '通信切断時の再試行（猫対策）';
 
   @override
   String get antiCatbombDesc =>
@@ -1543,22 +1748,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get browserFailed => 'Web ページ読み込み失敗';
 
   @override
-  String get capturePreparing => 'ゲーム API 取得を準備中';
+  String get capturePreparing => 'ゲームAPIの通信キャプチャを準備中';
 
   @override
   String get captureReady => '取得準備完了';
 
   @override
-  String get captureActive => 'ゲーム API を取得中';
+  String get captureActive => 'ゲームAPIの通信をキャプチャ中';
 
   @override
-  String get captureUnsupported => '現在の WebView はフレーム間取得に対応していません';
+  String get captureUnsupported => 'この WebView はフレームをまたぐ通信キャプチャに対応していません';
 
   @override
-  String get captureFailed => 'ゲーム API 取得の起動に失敗しました';
+  String get captureFailed => 'ゲームAPIの通信キャプチャを開始できませんでした';
 
   @override
-  String get captureCheckingDesc => 'Android WebView の取得能力を確認しています。';
+  String get captureCheckingDesc => 'Android WebView が通信キャプチャに対応しているか確認しています。';
 
   @override
   String get captureReadyDesc => '/kcsapi/ の応答待機中です。ゲームは通常どおり操作できます。';
@@ -1567,7 +1772,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get portCaptureVerified => '母港 API の確認に成功しました';
 
   @override
-  String get captureReceived => 'ゲーム API を受信しました。';
+  String get captureReceived => 'ゲームAPIの応答を受信しました。';
 
   @override
   String captureLatest(String path) {
@@ -1722,18 +1927,18 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gameFrameRateStable30Desc => '常に 30 FPS で動作し、消費電力と発熱を抑えます。';
 
   @override
-  String get gameFrameRateHighRefresh => '高リフレッシュ';
+  String get gameFrameRateHighRefresh => '高リフレッシュレート';
 
   @override
   String get gameFrameRateHighRefreshDesc =>
       '60 FPS の制限を解除し、画面のリフレッシュレートに追従します。消費電力や発熱が増える場合があります。';
 
   @override
-  String get gameFrameRateHighRefreshDialogTitle => '高リフレッシュモードを有効にしますか？';
+  String get gameFrameRateHighRefreshDialogTitle => '高リフレッシュレートモードを有効にしますか？';
 
   @override
   String get gameFrameRateHighRefreshDialogBody =>
-      '高リフレッシュはゲームの動作フレームレートを変更するため、消費電力や発熱の増加、アニメーションの異常が発生する可能性があり、アカウントに関する未知のリスクもあります。結果についてはご自身で責任を負ってください。';
+      '高リフレッシュレートモードはゲームのフレームレートを変更します。消費電力や発熱が増えたり、アニメーションが乱れたりする場合があります。アカウントへの影響には不明な点もあります。リスクを理解したうえで有効にしてください。';
 
   @override
   String get gameFrameRateHighRefreshDialogConfirm => 'リスクを理解して有効にする';
@@ -1754,7 +1959,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get gameRenderingModeStandardDesc =>
-      'Flutter PlatformView + Texture Layer + WebGL。一部の合成負荷を軽減しますが、一部の端末で表示やタッチの互換性問題が発生する場合があります。';
+      'Flutter PlatformView + Texture Layer + WebGL。画面合成の負荷を軽減します。端末によっては表示やタッチ操作に問題が生じることがあります。';
 
   @override
   String get gameRenderingModeCompatibility => 'バランスモード';
@@ -1799,7 +2004,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get nativeGameSurfaceSwitchRenderingModeHint =>
-      '現在の端末はこのモードに対応していません。左側のメニューをスクロールし、【設定 - 画面と音声】で描画モードを切り替えてください。';
+      '現在の端末はこのモードに対応していません。左側のメニューをスクロールし、【設定 - ゲーム動作】で描画モードを切り替えてください。';
 
   @override
   String nativeGameSurfacePageInitializationFailed(
@@ -1857,25 +2062,25 @@ class AppLocalizationsJa extends AppLocalizations {
   String get sortUnlockAction => '現在のソートロックを解除';
 
   @override
-  String get settingsTabScreen => '画面と音声';
+  String get settingsTabScreen => '外観とレイアウト';
 
   @override
   String get settingsTabSound => 'サウンド';
 
   @override
-  String get settingsTabBattle => '戦闘';
+  String get settingsTabBattle => '出撃と戦闘';
 
   @override
-  String get settingsTabNotification => '通知';
+  String get settingsTabNotification => '通知とリマインダー';
 
   @override
-  String get settingsTabNetwork => 'ネットワーク';
+  String get settingsTabNetwork => 'ネットワークと接続';
 
   @override
-  String get settingsTabData => 'データ';
+  String get settingsTabData => 'データ管理';
 
   @override
-  String get settingsTabAboutSupport => '情報';
+  String get settingsTabAboutSupport => '情報とサポート';
 
   @override
   String get notificationSectionSystem => 'システム通知の状態';
@@ -2011,13 +2216,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get battleDamagePulse => '損傷点滅';
 
   @override
-  String get battleDamagePulseDesc => '現在の HP 損傷段階に応じて艦娘画像の枠を点滅させます。';
+  String get battleDamagePulseDesc => '現在の耐久値に応じて、艦娘画像の枠を損傷段階別に点滅させます。';
 
   @override
   String get battleDamageVibrationEffect => '損傷振動';
 
   @override
-  String get battleDamageVibrationEffectDesc => '味方艦娘が戦闘中に選択した損傷段階へ入ったとき振動します。';
+  String get battleDamageVibrationEffectDesc => '味方艦が戦闘中に指定した損傷段階になった時点で振動します。';
 
   @override
   String get battleMoraleSparkle => '士気キラキラ効果';
@@ -2062,6 +2267,26 @@ class AppLocalizationsJa extends AppLocalizations {
   @override
   String get battleLastFormationHintDesc =>
       '出撃マス到達時に、そのマスで前回使用した陣形を戦闘予測に表示します。';
+
+  @override
+  String get fleetInformationSyncTitle => '艦隊情報の同期';
+
+  @override
+  String get fleetInformationSyncImmediate => '即時同期';
+
+  @override
+  String get fleetInformationSyncSettlement => '戦闘結果で同期';
+
+  @override
+  String get fleetInformationSyncImmediateDesc =>
+      '戦闘データを受信した時点で艦隊の耐久と応急修理要員・女神の消費を反映します。';
+
+  @override
+  String get fleetInformationSyncSettlementDesc =>
+      '戦闘結果を受信した時点で艦隊の耐久と応急修理要員・女神の消費を反映します。';
+
+  @override
+  String get fleetInformationSyncSaveFailed => '保存に失敗しました。もう一度お試しください。';
 
   @override
   String get battleEnemyPreviewPosition => '戦闘前の敵艦予測の位置';
@@ -2241,7 +2466,7 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get unownedShipReminderHint =>
-      '未選択の艦娘を入手すると通常どおり通知と振動を行い、選択した艦娘は通知しません。';
+      'チェックを外した艦娘を入手すると、通知と振動でお知らせします。チェックを入れた艦娘は通知の対象外です。';
 
   @override
   String get clearNewShipExclusions => '除外を解除';
@@ -2457,6 +2682,24 @@ class AppLocalizationsJa extends AppLocalizations {
   String get completionConditions => '達成条件';
 
   @override
+  String get questEligibleFleets => '編成条件を満たしている艦隊：';
+
+  @override
+  String get questNoEligibleFleet => '条件を満たす艦隊なし';
+
+  @override
+  String get questEligibleFleetFirst => '第一艦隊';
+
+  @override
+  String get questEligibleFleetSecond => '第二艦隊';
+
+  @override
+  String get questEligibleFleetThird => '第三艦隊';
+
+  @override
+  String get questEligibleFleetFourth => '第四艦隊';
+
+  @override
   String get questRelations => '関連任務';
 
   @override
@@ -2515,7 +2758,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gameResourceCacheClear => 'ローカルキャッシュを削除';
 
   @override
-  String get gameResourceCacheIntegrityComplete => '現在のキャッシュは完全です';
+  String get gameResourceCacheIntegrityComplete => 'キャッシュに不足や破損はありません';
 
   @override
   String get gameResourceCacheMissing => '不足';
@@ -2560,6 +2803,26 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get gameResourceCacheWaitingForWifi => 'Wi-Fi を待機しています。接続後に自動で再開します。';
+
+  @override
+  String get gameResourceCachePreloadProxyBlocked =>
+      'Kanxy との併用中は事前ダウンロードを一時停止します。Kanxy VPN を切断し、Yahagi のネットワーク設定をシステムネットワークに戻すと再開できます。';
+
+  @override
+  String get gameResourceCacheManifestNotReady =>
+      'リソースの一覧がまだ準備できていません。ゲームを開き、一覧が読み込まれてからダウンロードしてください。';
+
+  @override
+  String get gameResourceCacheKanxyClearAndReload =>
+      'Kanxy キャッシュを削除してゲームを再読み込み';
+
+  @override
+  String get gameResourceCacheKanxyReloaded =>
+      'Yahagi の Kanxy リソースキャッシュを削除し、ゲームを再読み込みしました。';
+
+  @override
+  String get gameResourceCacheKanxyCleared =>
+      'Yahagi の Kanxy リソースキャッシュを削除しました。ゲームを手動で再読み込みしてください。';
 
   @override
   String get gameResourceCacheClearConfirmTitle => 'ゲームリソースキャッシュを削除しますか？';
@@ -2674,7 +2937,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get gameConnectorYahagi => 'Yahagi 接続';
 
   @override
-  String get gameConnectorYahagiDesc => '現在の DMM 公式ログイン入口を使用します。';
+  String get gameConnectorYahagiDesc => 'DMM公式のログインページを開きます。';
 
   @override
   String get gameConnectorOoi => 'OOI 接続（実験的）';
@@ -2688,11 +2951,11 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get gameConnectorOoiRisk =>
-      'アカウント情報は第三者サイト ooi.moe に送信されます。Yahagi はアカウント名やパスワードを読み取り、保存、自動入力しません。';
+      'ログイン情報は第三者サイトの ooi.moe に送信されます。Yahagi がアカウント名やパスワードを読み取ったり、保存・自動入力したりすることはありません。';
 
   @override
   String get gameConnectorActiveWarning =>
-      '切り替えると現在のゲーム画面が中断され、対象のログイン入口へ戻ります。';
+      '切り替えると現在のゲーム画面が閉じ、選択した接続先のログインページに戻ります。';
 
   @override
   String get gameConnectorApplied => 'ゲーム接続を切り替えました。';
@@ -2716,14 +2979,14 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get kcwikiReportEnabledDesc =>
-      'オンです。進路、任務前提、戦闘、友軍、基地航空／空襲、改修データのみ送信します。';
+      '有効です。ルート分岐、任務の前提条件、戦闘、友軍艦隊、基地航空隊・空襲、装備改修のデータのみを送信します。';
 
   @override
   String get kcwikiReportConfirmTitle => 'KCWiki データ提供を有効にしますか？';
 
   @override
   String get kcwikiReportConfirmDesc =>
-      '有効にすると、設定済みの HTTPS アドレスへ進路、任務前提、戦闘、友軍、基地航空／空襲、改修記録を送信します。ログイントークン、Cookie、リクエストヘッダーは送信せず、送信失敗でゲーム機能が停止することもありません。';
+      '有効にすると、設定済みの HTTPS 送信先にルート分岐、任務の前提条件、戦闘、友軍艦隊、基地航空隊・空襲、装備改修の記録を送信します。ログイントークン、Cookie、リクエストヘッダーは送信しません。送信に失敗してもゲームは続けられます。';
 
   @override
   String get kcwikiReportUnavailable =>
@@ -2874,16 +3137,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get senkaPlannedQuest => '予定任務';
 
   @override
-  String get senkaDailyRequired => '1日あたり必要';
+  String get senkaDailyRequired => '1日あたりの必要戦果';
 
   @override
   String get senkaTodayRemaining => '本日の残り';
 
   @override
-  String get senkaUnsettledDelta => '集計後増分';
+  String get senkaUnsettledDelta => '集計後の増加分';
 
   @override
-  String get senkaAvailableDaysIncludingToday => '利用可能日数（本日含む）';
+  String get senkaAvailableDaysIncludingToday => '残り日数（今日を含む）';
 
   @override
   String get senkaProjected => '予想戦果';
@@ -2987,10 +3250,10 @@ class AppLocalizationsJa extends AppLocalizations {
   String get senkaMonthSorties => '今月の出撃';
 
   @override
-  String get senkaBossArrivals => 'Boss 到達';
+  String get senkaBossArrivals => 'ボス到達';
 
   @override
-  String get senkaSWins => 'S 勝利';
+  String get senkaSWins => 'S勝利';
 
   @override
   String get senkaMonth => '今月';
@@ -3002,7 +3265,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get senkaShowHiddenAreas => '非表示海域を表示';
 
   @override
-  String get senkaShowHidden => '非表示を表示';
+  String get senkaShowHidden => '非表示の海域も表示';
 
   @override
   String get senkaArea => '海域';
@@ -3245,7 +3508,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get developmentAvailableRecipes => '利用可能なレシピ';
 
   @override
-  String get developmentPoolType => 'プール種類';
+  String get developmentPoolType => '開発テーブルの種類';
 
   @override
   String get developmentSelectSecretary => '秘書艦タイプを選択';
@@ -3327,7 +3590,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get developmentNoTargets => '目標装備を選ぶとおすすめレシピを表示します';
 
   @override
-  String get developmentNoResults => 'すべての目標を同時に開発できるレシピはありません';
+  String get developmentNoResults => '目標装備すべてを開発候補に含むレシピはありません';
 
   @override
   String get developmentTargetRate => '目標装備の開発率';
@@ -3420,7 +3683,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get workspaceMenuPosition => 'メニューの位置';
 
   @override
-  String get workspaceMenuPositionDesc => '上はゲーム画面のすぐ下に表示します。';
+  String get workspaceMenuPositionDesc => '「上」を選ぶと、ゲーム画面のすぐ下にメニューを表示します。';
 
   @override
   String get menuPositionTop => '上';
@@ -3441,13 +3704,13 @@ class AppLocalizationsJa extends AppLocalizations {
   String get topNoticeEnabledTitle => 'トップバー通知';
 
   @override
-  String get topNoticeEnabledSubtitle => '「ヤハギ」アイコン右側に開発、改修、出撃前確認、任務達成通知を表示します';
+  String get topNoticeEnabledSubtitle => '「ヤハギ」の右側にゲーム内の通知を表示します';
 
   @override
   String get topNoticeDurationTitle => '表示時間';
 
   @override
-  String get topNoticeDurationSubtitle => '通知ポップアップが表示されてから自動で閉じるまでの時間';
+  String get topNoticeDurationSubtitle => '通知を操作せずに自動で閉じるまでの時間';
 
   @override
   String get topNoticeDuration5s => '5秒 (デフォルト)';
@@ -3457,6 +3720,51 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get topNoticeDuration15s => '15秒';
+
+  @override
+  String get topNoticeGroupFleet => '出撃・遠征';
+
+  @override
+  String get topNoticeGroupOperation => '操作結果';
+
+  @override
+  String get topNoticeGroupOther => 'その他の通知';
+
+  @override
+  String get topNoticeKindSortieHeavyDamage => '出撃時の大破通知';
+
+  @override
+  String get topNoticeKindSortieSupply => '出撃時の補給通知';
+
+  @override
+  String get topNoticeKindExpeditionHeavyDamage => '遠征時の大破通知';
+
+  @override
+  String get topNoticeKindExpeditionSupply => '遠征時の補給通知';
+
+  @override
+  String get topNoticeKindExpeditionSuccess => '遠征の成功条件チェック';
+
+  @override
+  String get topNoticeKindSortieCapacity => '出撃時の空き枠通知';
+
+  @override
+  String get topNoticeKindEquipmentDevelopment => '装備開発';
+
+  @override
+  String get topNoticeKindEquipmentImprovement => '装備改修';
+
+  @override
+  String get topNoticeKindModernization => '近代化改修';
+
+  @override
+  String get topNoticeKindMarriage => 'ケッコンカッコカリ';
+
+  @override
+  String get topNoticeKindPracticeExperience => '演習経験値';
+
+  @override
+  String get topNoticeKindQuestCompletion => '任務達成';
 
   @override
   String questCompletionSingleNotice(String title) {
@@ -3586,20 +3894,45 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String noticePreSortieCheckFailed(String reasons) {
-    return '出撃前チェック未通過：$reasons';
+    return '出撃前チェックで要確認：$reasons';
   }
 
   @override
   String get noticeSortieReasonUnresupplied => '補給未完了';
 
   @override
-  String get noticeSortieReasonFatigue => '疲労状態 (間宮点滅/赤疲労)';
+  String get noticeSortieReasonFatigue => '疲労艦あり（黄・赤の疲労マーク）';
 
   @override
-  String get noticeSortieReasonMainSlot => '主スロット未装備';
+  String get noticeSortieReasonMainSlot => '通常の装備スロットに空きあり';
 
   @override
-  String get noticeSortieReasonExpansionSlot => '増設スロット未装備';
+  String get noticeSortieReasonExpansionSlot => '補強増設スロットに空きあり';
+
+  @override
+  String noticeSortieHeavyDamage(String fleets) {
+    return '出撃注意：第 $fleets 艦隊に大破艦がいます';
+  }
+
+  @override
+  String noticeSortieSupplyWarning(String fleets) {
+    return '出撃注意：第 $fleets 艦隊が未補給です';
+  }
+
+  @override
+  String noticeExpeditionHeavyDamage(String fleets) {
+    return '遠征注意：第 $fleets 艦隊に大破艦がいます';
+  }
+
+  @override
+  String noticeExpeditionPossibleFailure(int fleet, String expedition) {
+    return '第 $fleet 艦隊の遠征（$expedition）は失敗する可能性があります';
+  }
+
+  @override
+  String noticeExpeditionSupplyWarning(String fleets) {
+    return '遠征注意：第 $fleets 艦隊が未補給です';
+  }
 
   @override
   String get lockUi => 'レイアウトをロック';
@@ -3675,7 +4008,7 @@ class AppLocalizationsJa extends AppLocalizations {
   String get expCalcTrackDeleted => '経験値追跡リストから削除しました';
 
   @override
-  String get expCalcTrackLoadFailed => '追跡リストの読み込みに失敗しました。再試行';
+  String get expCalcTrackLoadFailed => '追跡リストを読み込めませんでした。タップして再試行してください';
 
   @override
   String get expCalcTrackSaveFailed => '追跡リストを保存できませんでした。再試行してください';
@@ -3723,16 +4056,16 @@ class AppLocalizationsJa extends AppLocalizations {
   String get expCalcStep1Title => 'ステップ 1 · 艦娘と目標レベル';
 
   @override
-  String get expCalcStep2Title => 'ステップ 2 · 出撃海域マスと戦術ルート編成';
+  String get expCalcStep2Title => 'ステップ 2 · 出撃ルートと戦闘マスを設定';
 
   @override
-  String get expCalcResultHudTitle => '出撃ルート総合試算結果';
+  String get expCalcResultHudTitle => '出撃ルートの経験値試算';
 
   @override
-  String get expCalcTargetGapLabel => 'レベルアップ必要EXP';
+  String get expCalcTargetGapLabel => '目標レベルまでの残り経験値';
 
   @override
-  String get expCalcTargetAlignHint => '目標経験値はテーブルに自動同期';
+  String get expCalcTargetAlignHint => '目標レベルに必要な経験値は経験値表から自動で設定されます';
 
   @override
   String get expCalcRouteSummaryPrefix => '現在のルート合計';
@@ -3751,7 +4084,7 @@ class AppLocalizationsJa extends AppLocalizations {
       '好きなフォントを読み込み、プレビューして適用できます。TTF・OTF、最大32 MB。';
 
   @override
-  String get customFontDefault => '標準フォント（表示言語に合わせる）';
+  String get customFontDefault => '標準フォント（システムの文字サイズ）';
 
   @override
   String get customFontImport => 'フォントを読み込む';
@@ -3826,17 +4159,17 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String summaryFleetMinMorale(int value) {
-    return '最低疲労 $value';
+    return '最低コンディション $value';
   }
 
   @override
   String summaryExpedition(int active, String time) {
-    return '遠征中 $active/3 · 直近 $time';
+    return '遠征中 $active/3 · 次の帰投まで $time';
   }
 
   @override
   String summaryRepair(int busy, int total, String time) {
-    return '使用中 $busy/$total · 直近 $time';
+    return '使用中 $busy/$total · 次の修理完了まで $time';
   }
 
   @override
@@ -3905,4 +4238,184 @@ class AppLocalizationsJa extends AppLocalizations {
   String questQueryActive(int count) {
     return '$count 件の検索条件を適用中';
   }
+
+  @override
+  String get settingsTabRuntime => 'ゲーム動作';
+
+  @override
+  String get settingsGroupAppearance => '基本の外観';
+
+  @override
+  String get settingsGroupScreenAdaptation => '画面サイズへの対応';
+
+  @override
+  String get settingsGroupLayoutPosition => '配置と位置';
+
+  @override
+  String get settingsGroupContentCustomization => '表示内容のカスタマイズ';
+
+  @override
+  String get settingsGroupLayoutManagement => 'レイアウト管理';
+
+  @override
+  String get settingsOtherModuleDisplay => 'その他のカードの表示';
+
+  @override
+  String get settingsEditInformationLayout => '情報パネルの配置編集';
+
+  @override
+  String get settingsEditHdLayout => 'HDレイアウトの編集';
+
+  @override
+  String get settingsResetMenuOrder => 'メニューの順序をリセット';
+
+  @override
+  String get settingsResetCardOrder => 'カードの順序をリセット';
+
+  @override
+  String get settingsGroupPerformanceRendering => '描画とパフォーマンス';
+
+  @override
+  String get settingsGroupSubtitles => '字幕';
+
+  @override
+  String get settingsGroupScreenBackground => '画面とバックグラウンド動作';
+
+  @override
+  String get settingsGroupInformationCapture => 'ゲーム情報の読み取り';
+
+  @override
+  String get settingsFrameRefreshConfirm => 'フレーム再読込前に確認';
+
+  @override
+  String get settingsFrameRefreshConfirmDescription =>
+      '上部バーからゲームフレームを再読み込みする前に確認します。';
+
+  @override
+  String get settingsFrameRefreshConfirmSaveFailed =>
+      '再読込の確認設定を保存できませんでした。再試行してください。';
+
+  @override
+  String get settingsGroupDebuff => 'ギミック解除と装甲破砕';
+
+  @override
+  String get settingsGroupShipStatusFeedback => '艦娘の状態表示と振動';
+
+  @override
+  String get settingsGroupSystemNotifications => 'システム通知';
+
+  @override
+  String get settingsEnableSystemNotifications => 'システム通知を有効化';
+
+  @override
+  String get settingsSystemNotificationSound => 'システム通知音';
+
+  @override
+  String get settingsSystemNotificationVibration => 'システム通知の振動';
+
+  @override
+  String get settingsGroupDataUpdates => 'データの更新';
+
+  @override
+  String get settingsGroupDataSharingPrivacy => 'データ共有とプライバシー';
+
+  @override
+  String get settingsGroupClearLocalData => 'ローカルデータの削除';
+
+  @override
+  String get settingsGroupAccount => 'アカウント操作';
+
+  @override
+  String get settingsGroupDiagnosticsSupport => '診断とサポート';
+
+  @override
+  String get settingsStatusEnabled => '有効';
+
+  @override
+  String get settingsStatusDisabled => '無効';
+
+  @override
+  String get settingsFleetDisplayStandard => '通常の艦隊カード';
+
+  @override
+  String get settingsFleetDisplayHd => 'HD 2列の艦隊カード';
+
+  @override
+  String get briefingDisplayTitle => '概要の表示方式';
+
+  @override
+  String get briefingDisplayDescription =>
+      '折りたたみ式では複数の項目を同時に展開でき、タブ式では上部のタブで項目を切り替えます。HD モードでは適用されません。';
+
+  @override
+  String get briefingDisplayAccordion => '折りたたみ式';
+
+  @override
+  String get briefingDisplayTabs => 'タブ式';
+
+  @override
+  String get briefingTabForecast => '予測';
+
+  @override
+  String get briefingTabFleet => '編成';
+
+  @override
+  String get briefingTabLandBase => '基地';
+
+  @override
+  String get briefingTabExpedition => '遠征';
+
+  @override
+  String get briefingTabRepair => '入渠';
+
+  @override
+  String get briefingTabConstruction => '建造';
+
+  @override
+  String get briefingTabQuests => '任務';
+
+  @override
+  String get briefingTabPreSortie => '確認';
+
+  @override
+  String get questProgressDataTitle => '任務進捗データ';
+
+  @override
+  String questProgressDataVersion(String version) {
+    return 'データバージョン：$version';
+  }
+
+  @override
+  String questProgressDataSource(String source) {
+    return '取得元：$source';
+  }
+
+  @override
+  String get questProgressBundledSource => 'Poi（内蔵）';
+
+  @override
+  String get questProgressCheckUpdates => '任務進捗データの更新を確認';
+
+  @override
+  String get questProgressChecking => '任務進捗データを確認中…';
+
+  @override
+  String get questProgressUpToDate => '任務進捗データは最新です。';
+
+  @override
+  String questProgressUpdated(String oldVersion, String newVersion) {
+    return '任務進捗データを $oldVersion から $newVersion に更新しました。変更はすぐに反映されます。';
+  }
+
+  @override
+  String get questProgressNetworkError =>
+      '任務進捗データの取得元に接続できません。しばらくしてから再試行してください。';
+
+  @override
+  String get questProgressValidationError =>
+      '任務進捗データを検証できませんでした。現在のバージョンを保持しています。';
+
+  @override
+  String get questProgressStorageError =>
+      '任務進捗データを保存できませんでした。現在のバージョンを保持しています。';
 }

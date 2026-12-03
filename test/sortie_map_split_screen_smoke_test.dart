@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -60,6 +61,327 @@ void main() {
       'HarmonyOS_Sans_SC',
     )..addFont(rootBundle.load('assets/fonts/HarmonyOS_Sans_SC.ttf'))).load();
   });
+
+  for (final gameRatio in [.5, .75]) {
+    for (final (name, metricId, titleText, closeKey) in const [
+      ('LOS', 'line-of-sight', '索敌详情', 'fleet-los-details-close'),
+      ('air power', 'air-power', '制空详情', 'fleet-air-power-details-close'),
+      (
+        'transport',
+        'transport-points',
+        '普通（战车）运输量',
+        'fleet-transport-details-close',
+      ),
+    ]) {
+      testWidgets(
+        'landscape game accepts the first tap outside $name details ($gameRatio)',
+        (tester) async {
+          SharedPreferences.setMockInitialValues(<String, Object>{});
+          final previousTimerSetting = GameStateController.disableTimerForTest;
+          GameStateController.disableTimerForTest = true;
+          addTearDown(
+            () =>
+                GameStateController.disableTimerForTest = previousTimerSetting,
+          );
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = _landscape;
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          const nativeDialogs = MethodChannel(
+            'app.yahagi.kancollebrowser/native_warning',
+          );
+          final messenger = tester.binding.defaultBinaryMessenger;
+          final nativeDialogCalls = <String>[];
+          messenger.setMockMethodCallHandler(nativeDialogs, (call) async {
+            nativeDialogCalls.add(call.method);
+            if (call.method == 'show') {
+              throw PlatformException(code: 'no-native-dialog-test-host');
+            }
+            return null;
+          });
+          addTearDown(
+            () => messenger.setMockMethodCallHandler(nativeDialogs, null),
+          );
+
+          final fixture = await _AppFixture.load(dataset, UiDisplaySize.normal);
+          for (final notifier in fixture.notifiers) {
+            addTearDown(notifier.dispose);
+          }
+          await fixture.layout.setAutoZoom(false);
+          await fixture.layout.setGameAreaRatio(gameRatio);
+          await fixture.layout.setFleetDisplayFields({
+            'air-power',
+            'line-of-sight',
+            'transport-points',
+          });
+          fixture.game.accept(slotItemEvent);
+          await fixture.game.idle;
+          await tester.pumpWidget(
+            RepaintBoundary(key: _captureKey, child: fixture.app),
+          );
+          await _settle(tester);
+
+          _expectSplit(
+            tester,
+            landscape: true,
+            hd: false,
+            infoRatio: 1 - gameRatio,
+          );
+          final surface = find.byType(_GameProbe);
+          final gameState = tester.state<_GameProbeState>(surface);
+          final gameBounds = tester.getRect(surface);
+          final gamePixelBounds = _wholePixelBounds(gameBounds);
+          final gamePixels = await _readPixels(tester, gamePixelBounds);
+          expect(gamePixels.take(4), [0x07, 0x16, 0x21, 0xff]);
+
+          final metric = find.byKey(Key('fleet-summary-metric-$metricId'));
+          final popup = find.byKey(
+            Key(closeKey.replaceFirst('-close', '-popover')),
+          );
+          final title = find.descendant(
+            of: popup,
+            matching: find.text(titleText),
+          );
+          final close = find.byKey(Key(closeKey));
+          final initialBarrierCount = find
+              .byType(ModalBarrier)
+              .evaluate()
+              .length;
+          for (final dismissal in [
+            'outside',
+            'button',
+            'back',
+            'escape',
+            'outside',
+          ]) {
+            await Scrollable.ensureVisible(
+              tester.element(metric),
+              alignment: .5,
+            );
+            await tester.pump();
+            await tester.tap(metric);
+            await _settle(tester);
+            expect(title, findsOneWidget);
+            expect(
+              find.byType(ModalBarrier),
+              findsNWidgets(initialBarrierCount),
+            );
+            expect(
+              find.descendant(of: popup, matching: find.byType(ModalBarrier)),
+              findsNothing,
+            );
+            expect(
+              find.byKey(const Key('game-safety-input-guard')),
+              findsNothing,
+            );
+            expect(tester.state(surface), same(gameState));
+            expect(tester.getRect(surface), gameBounds);
+            final openPixels = await _readPixels(tester, gamePixelBounds);
+
+            final tapsBefore = gameState.taps;
+            if (dismissal == 'outside') {
+              await tester.tapAt(gameBounds.center);
+            } else {
+              if (dismissal == 'button') {
+                await tester.tap(close);
+              } else if (dismissal == 'back') {
+                await tester.binding.handlePopRoute();
+              } else {
+                await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+              }
+              await tester.pump();
+              expect(title, findsNothing);
+              await tester.tapAt(gameBounds.center);
+            }
+            // Check before advancing time: a dismissal guard must not swallow
+            // the first game tap and then appear healthy after settling.
+            expect(gameState.taps, tapsBefore + 1);
+            expect(
+              find.byType(ModalBarrier),
+              findsNWidgets(initialBarrierCount),
+            );
+            expect(
+              find.byKey(const Key('game-safety-input-guard')),
+              findsNothing,
+            );
+            await _settle(tester);
+            expect(gameState.taps, tapsBefore + 1);
+            expect(title, findsNothing);
+            expect(tester.state(surface), same(gameState));
+            expect(tester.getRect(surface), gameBounds);
+            expect(listEquals(openPixels, gamePixels), isTrue);
+            expect(
+              listEquals(
+                await _readPixels(tester, gamePixelBounds),
+                gamePixels,
+              ),
+              isTrue,
+            );
+            expect(tester.takeException(), isNull);
+          }
+          if (metricId == 'air-power') {
+            final losMetric = find.byKey(
+              const Key('fleet-summary-metric-line-of-sight'),
+            );
+            final losTitle = find.text('索敌详情');
+            // Leave room below the shared row so the current card does not
+            // physically cover either metric during the switch.
+            await Scrollable.ensureVisible(tester.element(losMetric));
+            await _settle(tester);
+            for (final (trigger, opened, closed) in [
+              (losMetric, losTitle, title),
+              (metric, title, losTitle),
+              (losMetric, losTitle, title),
+            ]) {
+              expect(trigger.hitTestable(), findsOneWidget);
+              await tester.tap(trigger);
+              await _settle(tester);
+              expect(opened, findsOneWidget);
+              expect(closed, findsNothing);
+              expect(tester.state(surface), same(gameState));
+              expect(tester.getRect(surface), gameBounds);
+              expect(
+                listEquals(
+                  await _readPixels(tester, gamePixelBounds),
+                  gamePixels,
+                ),
+                isTrue,
+              );
+            }
+            final tapsBefore = gameState.taps;
+            await tester.tapAt(gameBounds.center);
+            await _settle(tester);
+            expect(gameState.taps, tapsBefore + 1);
+            expect(losTitle, findsNothing);
+            expect(title, findsNothing);
+            expect(tester.takeException(), isNull);
+          }
+          expect(nativeDialogCalls, isEmpty);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+      );
+    }
+  }
+
+  for (final gameRatio in [.5, .75]) {
+    testWidgets(
+      'landscape game accepts the first gesture outside ship details ($gameRatio)',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final previousTimerSetting = GameStateController.disableTimerForTest;
+        GameStateController.disableTimerForTest = true;
+        addTearDown(
+          () => GameStateController.disableTimerForTest = previousTimerSetting,
+        );
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = _landscape;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final fixture = await _AppFixture.load(dataset, UiDisplaySize.normal);
+        for (final notifier in fixture.notifiers) {
+          addTearDown(notifier.dispose);
+        }
+        await fixture.layout.setAutoZoom(false);
+        await fixture.layout.setGameAreaRatio(gameRatio);
+        fixture.game
+          ..accept(slotItemEvent)
+          ..accept(mapStartEvent)
+          ..accept(dayBattleEvent);
+        await fixture.game.idle;
+        fixture.battle
+          ..accept(mapStartEvent)
+          ..accept(dayBattleEvent);
+        await fixture.battle.idle;
+        await tester.pumpWidget(
+          RepaintBoundary(key: _captureKey, child: fixture.app),
+        );
+        await _settle(tester);
+
+        _expectSplit(
+          tester,
+          landscape: true,
+          hd: false,
+          infoRatio: 1 - gameRatio,
+        );
+        final surface = find.byType(_GameProbe);
+        final gameState = tester.state<_GameProbeState>(surface);
+        final gameBounds = tester.getRect(surface);
+        final popover = find.byKey(const Key('battle-ship-details-popover'));
+        final gamePixelBounds = _wholePixelBounds(gameBounds);
+        final gamePixels = await _readPixels(tester, gamePixelBounds);
+        expect(gamePixels.take(4), [0x07, 0x16, 0x21, 0xff]);
+
+        for (final compact in [false, true]) {
+          if (compact) {
+            final toggle = find.byKey(const Key('battle-mode-compact'));
+            await Scrollable.ensureVisible(
+              tester.element(toggle),
+              alignment: .5,
+            );
+            await tester.pump();
+            await tester.tap(toggle);
+            await _settle(tester);
+          }
+          final ship = find
+              .ancestor(
+                of: find.byKey(
+                  Key(
+                    compact ? 'compact-bar-friend-0' : 'battle-ship-friend-0',
+                  ),
+                ),
+                matching: find.byType(InkWell),
+              )
+              .first;
+          for (final drag in [false, true]) {
+            await Scrollable.ensureVisible(tester.element(ship), alignment: .5);
+            await tester.pump();
+            await tester.tap(ship);
+            await _settle(tester);
+            expect(
+              find.descendant(of: popover, matching: find.text('12.7cm 连装炮')),
+              findsOneWidget,
+            );
+            expect(tester.getRect(popover).left, greaterThan(gameBounds.right));
+            expect(tester.state(surface), same(gameState));
+            expect(tester.getRect(surface), gameBounds);
+            expect(
+              listEquals(
+                await _readPixels(tester, gamePixelBounds),
+                gamePixels,
+              ),
+              isTrue,
+              reason: 'Opening ship details must leave the game visible',
+            );
+
+            final taps = gameState.taps;
+            final drags = gameState.drags;
+            if (drag) {
+              await tester.dragFrom(gameBounds.center, const Offset(60, 0));
+            } else {
+              await tester.tapAt(gameBounds.center);
+            }
+            await _settle(tester);
+            expect(gameState.taps, taps + (drag ? 0 : 1));
+            expect(gameState.drags, drags + (drag ? 1 : 0));
+            expect(popover, findsNothing);
+            expect(tester.state(surface), same(gameState));
+            expect(tester.getRect(surface), gameBounds);
+            expect(
+              listEquals(
+                await _readPixels(tester, gamePixelBounds),
+                gamePixels,
+              ),
+              isTrue,
+              reason: 'Dismissing ship details must leave the game visible',
+            );
+            expect(tester.takeException(), isNull);
+          }
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
 
   for (final uiSize in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
     testWidgets(
@@ -237,6 +559,32 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 350));
   await tester.pump();
   await tester.pump();
+}
+
+// Compare every full pixel of the game picture, excluding fractional edges.
+Rect _wholePixelBounds(Rect bounds) => Rect.fromLTRB(
+  bounds.left.ceilToDouble(),
+  bounds.top.ceilToDouble(),
+  bounds.right.floorToDouble(),
+  bounds.bottom.floorToDouble(),
+);
+
+Future<Uint8List> _readPixels(WidgetTester tester, Rect bounds) async {
+  final boundary = tester.renderObject<RenderRepaintBoundary>(
+    find.byKey(_captureKey),
+  );
+  final layer = boundary.debugLayer! as OffsetLayer;
+  final crop = bounds.shift(-boundary.localToGlobal(Offset.zero));
+  final pixels = await tester.runAsync(() async {
+    final image = await layer.toImage(crop);
+    try {
+      final bytes = (await image.toByteData())!;
+      return bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes);
+    } finally {
+      image.dispose();
+    }
+  });
+  return pixels!;
 }
 
 Future<void> _revealMap(WidgetTester tester) async {
@@ -608,9 +956,15 @@ class _GameProbe extends StatefulWidget {
 }
 
 class _GameProbeState extends State<_GameProbe> {
+  int taps = 0;
+  int drags = 0;
+
   @override
-  Widget build(BuildContext context) =>
-      const ColoredBox(color: Color(0xff071621));
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: () => taps++,
+    onHorizontalDragEnd: (_) => drags++,
+    child: const ColoredBox(color: Color(0xff071621)),
+  );
 }
 
 final class _BundledMapUpdater implements FcdMapUpdateClient {

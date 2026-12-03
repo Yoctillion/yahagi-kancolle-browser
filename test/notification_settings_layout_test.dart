@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 import 'package:yahagi_kancolle_browser/src/notification/notification_models.dart';
 import 'package:yahagi_kancolle_browser/src/notification/notification_port.dart';
+import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
+import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/notification_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/notification_settings_page.dart';
 import 'package:yahagi_kancolle_browser/src/settings/notification_settings_store.dart';
@@ -33,7 +36,8 @@ class _NotificationPortStub implements NotificationPort {
 }
 
 void main() {
-  testWidgets('master switch disables every dependent notification control', (
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('master switch disables dependent system notification controls', (
     tester,
   ) async {
     final controller = NotificationSettingsController(
@@ -42,22 +46,209 @@ void main() {
     await _pumpPage(tester, controller);
 
     final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
-    expect(switches, hasLength(9));
+    expect(switches, hasLength(12));
     expect(switches.first.onChanged, isNotNull);
     for (final dependentSwitch in switches.skip(1)) {
       expect(dependentSwitch.onChanged, isNull);
     }
 
-    for (final checkbox in tester.widgetList<Checkbox>(find.byType(Checkbox))) {
-      expect(checkbox.onChanged, isNull);
-    }
+    expect(find.byType(Checkbox), findsNothing);
     final menus = find.byWidgetPredicate((widget) => widget is DropdownButton);
     expect(menus, findsNWidgets(5));
     for (final element in menus.evaluate()) {
       final menu = element.widget as dynamic;
       expect(menu.onChanged, isNull);
     }
+    expect(find.byKey(const Key('debuff-reminder-style-menu')), findsNothing);
   });
+
+  testWidgets(
+    'ongoing notification switches align, toggle and save independently',
+    (tester) async {
+      final controller = NotificationSettingsController();
+      addTearDown(controller.dispose);
+      await _pumpPage(tester, controller);
+
+      final rows = [
+        ('常驻实时进度条卡片', 'ongoing-live'),
+        ('进度条', 'show-progress'),
+        ('百分比', 'show-percent'),
+        ('实时倒计时', 'show-countdown'),
+      ];
+      final switches = [
+        for (final (_, id) in rows) find.byKey(Key('notification-$id-switch')),
+      ];
+      final parent = switches.first;
+      final options = switches.skip(1).toList();
+      expect(find.byType(Checkbox), findsNothing);
+      final parentSwitch = tester.widget<Switch>(parent);
+      final parentTitleX = tester.getTopLeft(find.text(rows.first.$1)).dx;
+      final parentSwitchRight = tester.getTopRight(parent).dx;
+      var previousY = tester.getCenter(parent).dy;
+      for (var index = 1; index < rows.length; index++) {
+        final label = find.text(rows[index].$1);
+        final toggle = switches[index];
+        final switchWidget = tester.widget<Switch>(toggle);
+        expect(tester.getTopLeft(label).dx, parentTitleX);
+        expect(tester.getTopRight(toggle).dx, parentSwitchRight);
+        expect(tester.getSize(toggle), tester.getSize(parent));
+        expect(switchWidget.activeThumbColor, parentSwitch.activeThumbColor);
+        expect(tester.getCenter(toggle).dy, greaterThan(previousY));
+        previousY = tester.getCenter(toggle).dy;
+      }
+
+      List<bool> values(NotificationSettings settings) => [
+        settings.showProgress,
+        settings.showPercent,
+        settings.showCountdown,
+      ];
+
+      final expected = [true, true, true];
+      for (var index = 0; index < options.length; index++) {
+        await tester.ensureVisible(options[index]);
+        await tester.tap(options[index]);
+        await tester.pumpAndSettle();
+        expected[index] = false;
+        expect(values(controller.settings), expected);
+        expect(
+          values(
+            await const SharedPreferencesNotificationSettingsStore().load(),
+          ),
+          expected,
+        );
+      }
+
+      await tester.ensureVisible(options[1]);
+      await tester.tap(options[1]);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(parent);
+      await tester.tap(parent);
+      await tester.pumpAndSettle();
+      for (final toggle in options) {
+        expect(tester.widget<Switch>(toggle).onChanged, isNull);
+      }
+      expect(values(controller.settings), [false, true, false]);
+
+      await tester.tap(parent);
+      await tester.pumpAndSettle();
+      final restored = NotificationSettingsController();
+      addTearDown(restored.dispose);
+      await restored.initialize();
+      await _pumpPage(tester, restored);
+      for (final (index, toggle) in options.indexed) {
+        final switchWidget = tester.widget<Switch>(toggle);
+        expect(switchWidget.onChanged, isNotNull);
+        expect(switchWidget.value, index == 1);
+      }
+    },
+  );
+
+  testWidgets(
+    'top notices stay editable after system notifications are disabled',
+    (tester) async {
+      final controller = NotificationSettingsController();
+      addTearDown(controller.dispose);
+      final layout = await LayoutSettingsController.load(
+        SharedPreferencesLayoutSettingsStore(),
+      );
+      addTearDown(layout.dispose);
+      await _pumpPage(tester, controller, layout: layout);
+
+      await tester.tap(find.byKey(const Key('notification-master-switch')));
+      await tester.pumpAndSettle();
+      expect(controller.settings.master, isFalse);
+
+      final topNoticeRow = find
+          .ancestor(
+            of: find.byKey(const Key('settings-top-notice-enabled')),
+            matching: find.byType(Row),
+          )
+          .first;
+      final topNoticeSwitch = find.descendant(
+        of: topNoticeRow,
+        matching: find.byType(Switch),
+      );
+      await tester.ensureVisible(topNoticeSwitch);
+      await tester.tap(topNoticeSwitch);
+      await tester.pumpAndSettle();
+      expect(layout.topNoticeEnabled, isFalse);
+      expect(
+        tester
+            .widget<DropdownButton<int>>(
+              find.byKey(const Key('settings-top-notice-duration-dropdown')),
+            )
+            .onChanged,
+        isNull,
+      );
+
+      await tester.tap(topNoticeSwitch);
+      await tester.pumpAndSettle();
+      expect(layout.topNoticeEnabled, isTrue);
+      final duration = find.byKey(
+        const Key('settings-top-notice-duration-dropdown'),
+      );
+      await tester.ensureVisible(duration);
+      await tester.tap(duration);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('10 秒').last);
+      await tester.pumpAndSettle();
+      expect(layout.topNoticeDurationSeconds, 10);
+      expect(controller.settings.master, isFalse);
+      final reloaded = await LayoutSettingsController.load(
+        SharedPreferencesLayoutSettingsStore(),
+      );
+      addTearDown(reloaded.dispose);
+      expect(reloaded.topNoticeDurationSeconds, 10);
+      expect(reloaded.topNoticeEnabled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'notification groups and reminder types follow the approved order',
+    (tester) async {
+      final controller = NotificationSettingsController();
+      addTearDown(controller.dispose);
+      final layout = await LayoutSettingsController.load(
+        SharedPreferencesLayoutSettingsStore(),
+      );
+      addTearDown(layout.dispose);
+      await _pumpPage(tester, controller, layout: layout);
+      final sections = [
+        '系统通知状态',
+        '系统通知',
+        '通知类型与时机',
+        '后台常驻进行中进度',
+        lookupAppLocalizations(const Locale('zh')).topNoticeSectionTitle,
+      ];
+      for (var index = 1; index < sections.length; index++) {
+        expect(
+          tester.getTopLeft(find.text(sections[index - 1])).dy,
+          lessThan(tester.getTopLeft(find.text(sections[index])).dy),
+        );
+      }
+      final rows = [
+        'expedition',
+        'repair',
+        'construction',
+        'anchorage',
+        'morale',
+      ];
+      for (var index = 1; index < rows.length; index++) {
+        expect(
+          tester
+              .getTopLeft(
+                find.byKey(Key('notification-${rows[index - 1]}-row')),
+              )
+              .dy,
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(Key('notification-${rows[index]}-row')))
+                .dy,
+          ),
+        );
+      }
+    },
+  );
 
   testWidgets('notification type choices use aligned menus before switches', (
     tester,
@@ -76,15 +267,15 @@ void main() {
     const menuKeys = <Key>[
       Key('notification-expedition-menu'),
       Key('notification-repair-menu'),
-      Key('notification-anchorage-menu'),
       Key('notification-construction-menu'),
+      Key('notification-anchorage-menu'),
       Key('notification-morale-menu'),
     ];
     const switchKeys = <Key>[
       Key('notification-expedition-switch'),
       Key('notification-repair-switch'),
-      Key('notification-anchorage-switch'),
       Key('notification-construction-switch'),
+      Key('notification-anchorage-switch'),
       Key('notification-morale-switch'),
     ];
     for (var index = 0; index < menuKeys.length; index++) {
@@ -120,9 +311,9 @@ void main() {
         find.text('通知权限已授予'),
         find.text('精确提醒已授权'),
         find.text('通知渠道可用'),
-        find.text('启用通知服务'),
-        find.text('通知提示音'),
-        find.text('振动提醒'),
+        find.text('启用系统通知'),
+        find.text('系统通知提示音'),
+        find.text('系统通知振动'),
         find.text('常驻实时进度条卡片'),
         find.text('远征'),
         find.text('入渠'),
@@ -211,11 +402,11 @@ void main() {
       expect(zh.notificationRepairPunctual, '准点');
       expect(zh.notificationAnchorage20m, '满 20 分钟首轮');
 
-      expect(zhHant.notificationSectionOngoing, '背景常駐進行中進度');
+      expect(zhHant.notificationSectionOngoing, '背景常駐進度通知');
       expect(zhHant.notificationSectionTypes, '通知類型與時機');
       expect(zhHant.notificationPreempt60s, '提前 60 秒');
       expect(zhHant.notificationPreempt120s, '提前 2 分鐘');
-      expect(zhHant.notificationAnchorage20m, '滿 20 分鐘首輪');
+      expect(zhHant.notificationAnchorage20m, '20 分鐘後首次修理');
 
       expect(ja.notificationSectionOngoing, 'バックグラウンドで進行状況を常時表示');
       expect(ja.notificationSectionTypes, '通知種別とタイミング');
@@ -232,8 +423,9 @@ void main() {
 
 Future<void> _pumpPage(
   WidgetTester tester,
-  NotificationSettingsController controller,
-) async {
+  NotificationSettingsController controller, {
+  LayoutSettingsController? layout,
+}) async {
   tester.view.physicalSize = const Size(1400, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -246,6 +438,7 @@ Future<void> _pumpPage(
       supportedLocales: AppLocalizations.supportedLocales,
       home: NotificationSettingsPage(
         controller: controller,
+        layoutSettingsController: layout,
         notificationPort: _NotificationPortStub(),
       ),
     ),

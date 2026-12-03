@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/main.dart';
+import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/battle/battle_controller.dart';
 import 'package:yahagi_kancolle_browser/src/battle/live_battle_card.dart';
 import 'package:yahagi_kancolle_browser/src/settings/battle_prediction_settings.dart';
@@ -18,8 +19,15 @@ import 'package:yahagi_kancolle_browser/src/browser/gadget_bypass_store.dart';
 import 'package:yahagi_kancolle_browser/src/layout/display_corners.dart';
 import 'package:yahagi_kancolle_browser/src/layout/workspace_context_header.dart';
 import 'package:yahagi_kancolle_browser/src/settings/header_resource_settings.dart';
+import 'package:yahagi_kancolle_browser/src/settings/fleet_display_options.dart';
+import 'package:yahagi_kancolle_browser/src/settings/game_rendering_mode.dart';
+import 'package:yahagi_kancolle_browser/src/settings/game_rendering_mode_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
+import 'package:yahagi_kancolle_browser/src/settings/dashboard_display_mode.dart';
+import 'package:yahagi_kancolle_browser/src/settings/ui_font_size.dart';
+import 'package:yahagi_kancolle_browser/src/theme/app_theme.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
+import 'package:yahagi_kancolle_browser/src/settings/module_display_settings.dart';
 import 'package:yahagi_kancolle_browser/src/settings/network_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/network_settings_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/display_mode_controller.dart';
@@ -27,6 +35,7 @@ import 'package:yahagi_kancolle_browser/src/settings/display_mode_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/safety_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/safety_settings_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/app_exit_settings.dart';
+import 'package:yahagi_kancolle_browser/src/settings/notification_settings_page.dart';
 import 'package:yahagi_kancolle_browser/src/senka/senka_controller.dart';
 import 'package:yahagi_kancolle_browser/src/senka/senka_page.dart';
 import 'package:yahagi_kancolle_browser/src/senka/senka_state.dart';
@@ -47,6 +56,8 @@ import 'package:yahagi_kancolle_browser/src/capture/game_capture_port.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state_controller.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state_reducer.dart';
+import 'package:yahagi_kancolle_browser/src/improvement/improvement_dataset.dart';
+import 'package:yahagi_kancolle_browser/src/improvement/improvement_planner_controller.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/anchorage_repair_view.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/fleet_information_center.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/fleet_summary_card.dart';
@@ -56,13 +67,16 @@ import 'package:yahagi_kancolle_browser/src/fleet/repair_summary_card.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_page.dart';
 import 'package:yahagi_kancolle_browser/src/prototype_status_controller.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/toolbox_page.dart';
+import 'package:yahagi_kancolle_browser/src/development/development_repository.dart';
 import 'package:yahagi_kancolle_browser/src/development/equipment_development_page.dart';
 import 'package:yahagi_kancolle_browser/src/widgets/top_notice.dart';
 import 'package:yahagi_kancolle_browser/src/quest/quest_completion_feedback.dart';
 import 'package:yahagi_kancolle_browser/src/quest/quest_completion_drawer.dart';
 import 'package:yahagi_kancolle_browser/src/fleet/dashboard_card.dart';
+import 'package:yahagi_kancolle_browser/src/fleet/pre_sortie_check_summary.dart';
 import 'package:yahagi_kancolle_browser/src/layout/flat_style.dart';
 import 'package:yahagi_kancolle_browser/src/layout/panel_style.dart';
+import 'package:yahagi_kancolle_browser/src/layout/dashboard_tabs.dart';
 import 'package:yahagi_kancolle_browser/src/layout/ui_scale.dart';
 import 'package:yahagi_kancolle_browser/src/layout/hd_workspace_geometry.dart';
 import 'fixtures/kcsapi_fixtures.dart';
@@ -82,6 +96,10 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   TopNoticeController? headerNoticeController,
   LayoutSettingsStore? layoutStore,
   String? localeCode,
+  DisplayMode displayMode = DisplayMode.auto,
+  GameRenderingModeController? renderingController,
+  ImprovementPlannerController? improvementController,
+  SenkaController? senkaController,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -97,6 +115,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
   await tester.pumpWidget(
     YahagiApp(
       layoutSettingsController: layout,
+      gameRenderingModeController: renderingController,
       networkSettingsController: NetworkSettingsController(
         store: _MemoryNetworkSettingsStore(),
       ),
@@ -108,7 +127,7 @@ Future<LayoutSettingsController> _pumpMinimalShell(
         MemorySafetySettingsStore(),
       ),
       displayModeController: await DisplayModeController.load(
-        MemoryDisplayModeStore(),
+        MemoryDisplayModeStore(displayMode),
       ),
       controller: PrototypeStatusController(),
       browserController: GameBrowserController(
@@ -119,6 +138,8 @@ Future<LayoutSettingsController> _pumpMinimalShell(
       ),
       gameCaptureController: GameCaptureController(),
       gameStateController: gameStateController,
+      improvementPlannerController: improvementController,
+      senkaController: senkaController,
       battleController: BattleController(
         gameState: () => gameStateController.state,
       ),
@@ -150,6 +171,61 @@ Future<void> _tapWorkspaceNavigationItem(
   await tester.tap(item);
 }
 
+Future<void> _longPressInformationPanel(WidgetTester tester) async {
+  final panel = find.byKey(const Key('information-panel'));
+  final tabbed = find
+      .descendant(
+        of: panel,
+        matching: find.byKey(const Key('dashboard-tab-bar')),
+      )
+      .evaluate()
+      .isNotEmpty;
+  await tester.longPressAt(
+    tester.getTopLeft(panel) + Offset(16, tabbed ? 66 : 16),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapBriefingTab(WidgetTester tester, String id) async {
+  final tab = find.byKey(Key('dashboard-tab-$id'));
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.tap(tab);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _longPressBriefingTab(WidgetTester tester, String id) async {
+  final tab = find.byKey(Key('dashboard-tab-$id'));
+  await tester.ensureVisible(tab);
+  await tester.pumpAndSettle();
+  await tester.longPress(tab);
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+  expect(find.byKey(Key('$id-display-close')), findsNothing);
+}
+
+Future<void> _openBriefingModuleSettings(WidgetTester tester, String id) async {
+  await _longPressBriefingTab(tester, id);
+  final gear = find.byKey(Key('$id-display-settings-button'));
+  await tester.ensureVisible(gear);
+  await tester.pumpAndSettle();
+  await tester.tap(gear);
+  await tester.pumpAndSettle();
+  expect(find.byKey(Key('$id-display-close')), findsOneWidget);
+}
+
+Future<void> _closeBriefingModuleSettings(
+  WidgetTester tester,
+  String id,
+) async {
+  await tester.tap(find.byKey(Key('$id-display-close')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+  await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('dashboard-tabs')), findsOneWidget);
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
@@ -160,6 +236,1062 @@ void main() {
     addTearDown(binding.platformDispatcher.clearLocaleTestValue);
     addTearDown(binding.platformDispatcher.clearLocalesTestValue);
   });
+
+  testWidgets(
+    'briefing tabs keep default accordion preferences and hidden selection safe',
+    (tester) async {
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+      );
+      addTearDown(layout.dispose);
+      expect(layout.dashboardDisplayMode, DashboardDisplayMode.accordion);
+      expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+      await layout.toggleDashboardCardCollapsed('fleet');
+      final collapsed = [...layout.dashboardCardCollapsed];
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-tabs')), findsOneWidget);
+      expect(
+        tester
+            .widget<FleetSummaryCard>(
+              find.byType(FleetSummaryCard, skipOffstage: false),
+            )
+            .collapsed,
+        isFalse,
+      );
+      await _tapBriefingTab(tester, 'fleet');
+      await tester.pumpAndSettle();
+      expect(find.byType(FleetSummaryCard), findsOneWidget);
+      await layout.toggleDashboardCardHidden('fleet');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-tab-fleet')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await layout.toggleDashboardCardHidden('fleet');
+      await tester.pumpAndSettle();
+      expect(find.byType(FleetSummaryCard), findsNothing);
+      await layout.toggleDashboardCardHidden('fleet');
+      await tester.pumpAndSettle();
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.accordion);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+      expect(layout.dashboardCardCollapsed, collapsed);
+      expect(layout.dashboardCardHidden, contains('fleet'));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final uiSize in UiDisplaySize.values) {
+    testWidgets('briefing tabs shell smoke at $uiSize', (tester) async {
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        uiSize: uiSize,
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-tabs')), findsOneWidget);
+      for (final id in [
+        'battle',
+        'fleet',
+        'land_base',
+        'construction',
+        'quests',
+        'pre_sortie',
+      ]) {
+        final tab = find.byKey(Key('dashboard-tab-$id'));
+        await tester.ensureVisible(tab);
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.byType(PreSortieCheckSummary), findsOneWidget);
+      await tester.tap(find.byKey(const Key('sortie-check-mode-maps')));
+      await tester.pumpAndSettle();
+      final selectedMap = tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byKey(const Key('sortie-check-mode-maps')),
+                  matching: find.byType(Text),
+                )
+                .first,
+          )
+          .style
+          ?.color;
+      await _tapBriefingTab(tester, 'fleet');
+      await tester.pumpAndSettle();
+      final checkTab = find.byKey(const Key('dashboard-tab-pre_sortie'));
+      await tester.ensureVisible(checkTab);
+      await tester.tap(checkTab);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Text>(
+              find
+                  .descendant(
+                    of: find.byKey(const Key('sortie-check-mode-maps')),
+                    matching: find.byType(Text),
+                  )
+                  .first,
+            )
+            .style
+            ?.color,
+        selectedMap,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'briefing check warnings remain inside their tab without a fixed banner',
+    (tester) async {
+      final state = GameStateController(
+        initialState: const GameState(
+          hasMasterData: true,
+          hasPortData: true,
+          masterShips: {
+            101: MasterShip(
+              id: 101,
+              name: '熊野改',
+              shipTypeId: 5,
+              maxFuel: 10,
+              maxAmmo: 10,
+              slotCount: 2,
+            ),
+          },
+          ships: {
+            1001: OwnedShip(
+              id: 1001,
+              masterId: 101,
+              level: 64,
+              currentHp: 30,
+              maxHp: 30,
+              currentFuel: 10,
+              currentAmmo: 10,
+              condition: 49,
+              slotIds: [7001],
+            ),
+          },
+          fleets: [
+            Fleet(id: 1, name: '第一舰队', shipIds: [1001]),
+          ],
+        ),
+      );
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        gameState: state,
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      final warning = find.byKey(const Key('dashboard-tab-warning-notice'));
+      expect(warning, findsNothing);
+      final checkTab = find.byKey(const Key('dashboard-tab-pre_sortie'));
+      await tester.ensureVisible(checkTab);
+      await tester.tap(checkTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('pre-sortie-warning-1-main-equipment')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('sortie-check-mode-maps')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('pre-sortie-warning-1-main-equipment')),
+        findsNothing,
+      );
+      expect(warning, findsNothing);
+      await tester.tap(find.byKey(const Key('sortie-check-mode-ships')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('pre-sortie-warning-1-main-equipment')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('briefing tabs preserve HD separate modules and layout editing', (
+    tester,
+  ) async {
+    final layout = await _pumpMinimalShell(
+      tester,
+      size: const Size(1200, 700),
+      uiSize: UiDisplaySize.normal,
+    );
+    addTearDown(layout.dispose);
+    await layout.setHdEnabled(true);
+    await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+    expect(layout.dashboardDisplayMode, DashboardDisplayMode.tabs);
+    for (final id in layout.hdSettings.activeModules) {
+      expect(find.byKey(Key('dashboard-tab-$id')), findsNothing);
+      expect(find.byKey(ValueKey('hd-module-content-$id')), findsOneWidget);
+    }
+    await _tapWorkspaceNavigationItem(tester, 'settings');
+    await tester.pumpAndSettle();
+    await _tapWorkspaceNavigationItem(tester, 'game');
+    await tester.pumpAndSettle();
+    await _longPressInformationPanel(tester);
+    expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+    expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+    await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+    await layout.setHdEnabled(false);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dashboard-tabs')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final uiSize in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets(
+      'strict briefing HD round trips preserve saved tabs and ordinary preferences at $uiSize',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        addTearDown(() => SharedPreferences.setMockInitialValues({}));
+        var disposals = 0;
+        final layout = await _pumpMinimalShell(
+          tester,
+          size: const Size(1200, 800),
+          uiSize: uiSize,
+          layoutStore: SharedPreferencesLayoutSettingsStore(),
+          gameSurface: _LifecycleProbe(
+            key: const Key('strict-hd-tabs-live-game'),
+            onDispose: () => disposals++,
+          ),
+        );
+        addTearDown(layout.dispose);
+        final game = find.byKey(const Key('strict-hd-tabs-live-game'));
+        final originalGame = tester.element(game);
+        final order = [
+          'quests',
+          ...LayoutSettingsStore.defaultDashboardCardOrder.where(
+            (id) => id != 'quests',
+          ),
+        ];
+        await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+        await layout.setDashboardCardOrder(order);
+        await layout.toggleDashboardCardHidden('construction');
+        await layout.toggleDashboardCardCollapsed('fleet');
+        final hidden = [...layout.dashboardCardHidden];
+        final collapsed = [...layout.dashboardCardCollapsed];
+        final visibleOrder = order
+            .where((id) => id != 'sortie_experience' && !hidden.contains(id))
+            .toList();
+        await tester.pumpAndSettle();
+
+        void expectLiveGame() {
+          expect(tester.element(game), same(originalGame));
+          expect(disposals, 0);
+          expect(layout.dashboardCardOrder, order);
+          expect(layout.dashboardCardHidden, hidden);
+          expect(layout.dashboardCardCollapsed, collapsed);
+          expect(tester.takeException(), isNull);
+        }
+
+        void expectTabs() {
+          final tabs = tester.widget<DashboardTabs>(
+            find.byKey(const Key('dashboard-tabs')),
+          );
+          expect(tabs.tabs.map((tab) => tab.id).toList(), visibleOrder);
+          expect(
+            find.byKey(const Key('dashboard-tab-construction')),
+            findsNothing,
+          );
+          expectLiveGame();
+        }
+
+        expectTabs();
+        for (final size in [const Size(1200, 800), const Size(390, 844)]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expectTabs();
+          await layout.setHdEnabled(true);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+          expect(layout.dashboardDisplayMode, DashboardDisplayMode.tabs);
+          expect(
+            find.byKey(
+              Key(
+                size.width > size.height
+                    ? 'hd-bottom-region'
+                    : 'hd-portrait-grid',
+              ),
+            ),
+            findsOneWidget,
+          );
+          expectLiveGame();
+
+          // Changing an ignored preference in HD must still save it, without
+          // inserting tabs into either HD layout or changing ordinary cards.
+          await layout.setDashboardDisplayMode(DashboardDisplayMode.accordion);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+          expectLiveGame();
+          await layout.setHdEnabled(false);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+          expect(layout.dashboardDisplayMode, DashboardDisplayMode.accordion);
+          expectLiveGame();
+
+          await layout.setHdEnabled(true);
+          await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const Key('dashboard-tabs')), findsNothing);
+          final restored = await LayoutSettingsController.load(
+            SharedPreferencesLayoutSettingsStore(),
+          );
+          expect(restored.hdSettings.enabled, isTrue);
+          expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
+          expect(restored.dashboardCardOrder, order);
+          expect(restored.dashboardCardHidden, hidden);
+          expect(restored.dashboardCardCollapsed, collapsed);
+          restored.dispose();
+          expectLiveGame();
+
+          await layout.setHdEnabled(false);
+          await tester.pumpAndSettle();
+          expectTabs();
+        }
+        final restored = await LayoutSettingsController.load(
+          SharedPreferencesLayoutSettingsStore(),
+        );
+        expect(restored.hdSettings.enabled, isFalse);
+        expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
+        expect(restored.dashboardCardOrder, order);
+        expect(restored.dashboardCardHidden, hidden);
+        expect(restored.dashboardCardCollapsed, collapsed);
+        restored.dispose();
+      },
+    );
+  }
+
+  testWidgets(
+    'strict briefing check warnings stay reachable after a deep map scroll',
+    (tester) async {
+      final gameState = GameStateController(
+        initialState: GameState(
+          hasMasterData: true,
+          hasPortData: true,
+          masterShips: const {
+            101: MasterShip(
+              id: 101,
+              name: '熊野改',
+              shipTypeId: 5,
+              maxFuel: 10,
+              maxAmmo: 10,
+              slotCount: 2,
+            ),
+          },
+          ships: {
+            for (var id = 1; id <= 4; id++)
+              id: OwnedShip(
+                id: id,
+                masterId: 101,
+                level: 64,
+                currentHp: 30,
+                maxHp: 30,
+                currentFuel: 0,
+                currentAmmo: 0,
+                condition: 18,
+                slotIds: const [7001],
+              ),
+          },
+          fleets: [
+            for (var id = 1; id <= 4; id++)
+              Fleet(id: id, name: '第$id舰队', shipIds: [id]),
+          ],
+          memberMapInfos: {
+            for (var id = 1; id <= 24; id++)
+              id: MemberMapInfo(
+                id: id,
+                mapAreaId: (id - 1) ~/ 6 + 57,
+                mapNo: (id - 1) % 6 + 1,
+                isEvent: true,
+                name: '海域$id',
+                requiredDefeatCount: 4,
+                defeatCount: 1,
+              ),
+          },
+        ),
+      );
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(873, 393),
+        uiSize: UiDisplaySize.normal,
+        gameState: gameState,
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      final notice = find.byKey(const Key('dashboard-tab-warning-notice'));
+      expect(notice, findsNothing);
+      final checkTab = find.byKey(const Key('dashboard-tab-pre_sortie'));
+      await tester.ensureVisible(checkTab);
+      await tester.tap(checkTab);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('sortie-check-mode-maps')));
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .widget<SingleChildScrollView>(
+            find.byKey(
+              const PageStorageKey<String>('dashboard-tab-scroll-pre_sortie'),
+            ),
+          )
+          .controller!;
+      expect(scroll.position.maxScrollExtent, greaterThan(500));
+      scroll.jumpTo(500);
+      await tester.pump();
+      await _tapBriefingTab(tester, 'fleet');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(checkTab);
+      await tester.tap(checkTab);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, 500);
+      scroll.jumpTo(0);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('sortie-check-mode-ships')));
+      await tester.pumpAndSettle();
+      final firstWarning = find.byKey(const Key('pre-sortie-warning-1-supply'));
+      expect(firstWarning.hitTestable(), findsOneWidget);
+      await tester.tap(firstWarning);
+      await tester.pumpAndSettle();
+      expect(find.byType(FleetInformationCenter), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final uiSize in UiDisplaySize.values) {
+    testWidgets(
+      'strict briefing real cards preserve state across locale theme and rotation at $uiSize',
+      (tester) async {
+        final gameState = GameStateController(reducer: _HdMinimalStateReducer())
+          ..accept(portEvent);
+        await gameState.idle;
+        var disposals = 0;
+        final layout = await _pumpMinimalShell(
+          tester,
+          size: const Size(1280, 800),
+          uiSize: uiSize,
+          gameState: gameState,
+          gameSurface: _LifecycleProbe(
+            key: const Key('strict-briefing-live-game'),
+            onDispose: () => disposals++,
+          ),
+        );
+        addTearDown(layout.dispose);
+        await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+        await layout.setUiFontSize(UiFontSize.large);
+        await layout.setInformationPanelWidth(190);
+        await tester.pumpAndSettle();
+        final originalGame = tester.element(
+          find.byKey(const Key('strict-briefing-live-game')),
+        );
+        final fleetTab = find.byKey(const Key('dashboard-tab-fleet'));
+        await tester.ensureVisible(fleetTab);
+        await tester.tap(fleetTab);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('fleet-summary-selector-2')));
+        await tester.pumpAndSettle();
+        final originalFleet = tester.state(find.byType(FleetSummaryCard));
+        const locales = ['zh', 'en', 'ja', 'ko', 'zh_Hant'];
+        const sizes = [Size(873, 393), Size(390, 844), Size(1280, 800)];
+        for (var i = 0; i < locales.length; i++) {
+          tester.view.physicalSize = sizes[i % sizes.length];
+          await layout.setLocaleCode(locales[i]);
+          await layout.setAppThemeMode(
+            AppThemeMode.values[i % AppThemeMode.values.length],
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.state(find.byType(FleetSummaryCard)),
+            same(originalFleet),
+          );
+          expect(find.text('HD舰娘3'), findsOneWidget);
+          expect(find.text('HD舰娘1'), findsNothing);
+          expect(
+            tester.element(find.byKey(const Key('strict-briefing-live-game'))),
+            same(originalGame),
+          );
+          expect(disposals, 0);
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '${locales[i]} / $uiSize',
+          );
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'strict briefing all hidden restores modules without resetting mode or game',
+    (tester) async {
+      var disposals = 0;
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        gameSurface: _LifecycleProbe(
+          key: const Key('strict-empty-tabs-game'),
+          onDispose: () => disposals++,
+        ),
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      final order = [...layout.dashboardCardOrder];
+      for (final id in order) {
+        await layout.toggleDashboardCardHidden(id);
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-tabs')), findsOneWidget);
+      expect(find.byKey(const Key('dashboard-tab-bar')), findsNothing);
+      expect(find.byKey(const Key('dashboard-tabs-edit-order')), findsNothing);
+      expect(tester.takeException(), isNull);
+      await _longPressInformationPanel(tester);
+      expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+      for (final id in order) {
+        final visibility = find.byKey(Key('dashboard-visibility-$id'));
+        await tester.ensureVisible(visibility);
+        await tester.pumpAndSettle();
+        await tester.tap(visibility);
+        await tester.pumpAndSettle();
+      }
+      expect(layout.dashboardCardHidden, isEmpty);
+      await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+      await tester.pumpAndSettle();
+      expect(layout.dashboardDisplayMode, DashboardDisplayMode.tabs);
+      expect(find.byKey(const Key('dashboard-tab-bar')), findsOneWidget);
+      expect(
+        tester
+            .widget<DashboardTabs>(find.byKey(const Key('dashboard-tabs')))
+            .tabs
+            .map((tab) => tab.id)
+            .toList(),
+        order,
+      );
+      expect(disposals, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final uiSize in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets(
+      'briefing tabs customize modules and persist drag order at $uiSize',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        addTearDown(() => SharedPreferences.setMockInitialValues({}));
+        final layout = await _pumpMinimalShell(
+          tester,
+          size: const Size(1200, 900),
+          uiSize: uiSize,
+          layoutStore: SharedPreferencesLayoutSettingsStore(),
+        );
+        addTearDown(layout.dispose);
+        await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+        await tester.pumpAndSettle();
+        final tabs = find.byKey(const Key('dashboard-tabs'));
+        const icons = {
+          'battle': Icons.remove_red_eye_outlined,
+          'fleet': Icons.directions_boat_filled_outlined,
+          'land_base': Icons.flight_rounded,
+          'expedition': Icons.explore_outlined,
+          'repair': Icons.build_circle_outlined,
+          'construction': Icons.handyman_outlined,
+          'quests': Icons.assignment_outlined,
+          'pre_sortie': Icons.security_outlined,
+        };
+        for (final entry in icons.entries) {
+          final tab = find.byKey(Key('dashboard-tab-${entry.key}'));
+          expect(
+            find.descendant(of: tab, matching: find.byIcon(entry.value)),
+            findsOneWidget,
+          );
+          await _openBriefingModuleSettings(tester, entry.key);
+          await _closeBriefingModuleSettings(tester, entry.key);
+          expect(tester.widget<DashboardTabs>(tabs).selectedId, 'battle');
+        }
+        expect(
+          find.byKey(const Key('dashboard-tabs-edit-order')),
+          findsNothing,
+        );
+        final battle = find.byKey(const Key('dashboard-tab-battle'));
+        await _openBriefingModuleSettings(tester, 'battle');
+        await tester.tap(find.byKey(const Key('battle-capsule-name')));
+        await tester.pumpAndSettle();
+        await _closeBriefingModuleSettings(tester, 'battle');
+        expect(tester.widget<DashboardTabs>(tabs).tabs.first.label, isEmpty);
+        expect(
+          find.descendant(
+            of: battle,
+            matching: find.byIcon(Icons.remove_red_eye_outlined),
+          ),
+          findsOneWidget,
+        );
+        await layout.setModuleShowName('battle', true);
+        await tester.pumpAndSettle();
+
+        final collapsedBefore = [...layout.dashboardCardCollapsed];
+        await _longPressBriefingTab(tester, 'battle');
+        final source = find.byKey(
+          const Key('dashboard-drag-region-construction'),
+        );
+        expect(source.hitTestable(), findsOneWidget);
+        final drag = await tester.startGesture(tester.getCenter(source));
+        await tester.pump(const Duration(milliseconds: 600));
+        final target = find.byKey(const Key('dashboard-target-battle'));
+        await drag.moveTo(
+          tester.getRect(target).topCenter + const Offset(0, 3),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(layout.dashboardCardOrder.first, 'construction');
+        await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<DashboardTabs>(tabs).tabs.first.id,
+          'construction',
+        );
+        expect(layout.dashboardCardCollapsed, collapsedBefore);
+        final restored = await LayoutSettingsController.load(
+          SharedPreferencesLayoutSettingsStore(),
+        );
+        expect(restored.dashboardCardOrder, layout.dashboardCardOrder);
+        expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
+        restored.dispose();
+
+        await layout.setUiLocked(true);
+        await tester.pumpAndSettle();
+        final fleet = find.byKey(const Key('dashboard-tab-fleet'));
+        await tester.ensureVisible(fleet);
+        await tester.longPress(fleet);
+        await tester.pump();
+        expect(find.byKey(const Key('fleet-display-close')), findsNothing);
+        expect(find.byKey(const Key('dashboard-edit-done')), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'strict briefing long press persists fleet and module appearance with reachable fallback tabs',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      addTearDown(() => SharedPreferences.setMockInitialValues({}));
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 800),
+        uiSize: UiDisplaySize.normal,
+        layoutStore: SharedPreferencesLayoutSettingsStore(),
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await layout.setDashboardCardOrder(
+        LayoutSettingsStore.defaultDashboardCardOrder.reversed.toList(),
+      );
+      await layout.toggleDashboardCardHidden('repair');
+      await layout.toggleDashboardCardCollapsed('land_base');
+      await tester.pumpAndSettle();
+      await _tapBriefingTab(tester, 'quests');
+      final order = [...layout.dashboardCardOrder];
+      final hidden = [...layout.dashboardCardHidden];
+      final collapsed = [...layout.dashboardCardCollapsed];
+
+      DashboardTabs currentTabs() =>
+          tester.widget<DashboardTabs>(find.byKey(const Key('dashboard-tabs')));
+      DashboardTab tabData(String id) =>
+          currentTabs().tabs.singleWhere((tab) => tab.id == id);
+      void expectUnchangedLayout() {
+        expect(currentTabs().selectedId, 'quests');
+        expect(layout.dashboardCardOrder, order);
+        expect(layout.dashboardCardHidden, hidden);
+        expect(layout.dashboardCardCollapsed, collapsed);
+        expect(find.byKey(const Key('dashboard-edit-done')), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<void> openSettings(String id) async {
+        await _openBriefingModuleSettings(tester, id);
+        expect(layout.dashboardCardOrder, order);
+        expect(layout.dashboardCardHidden, hidden);
+        expect(layout.dashboardCardCollapsed, collapsed);
+      }
+
+      Future<void> closeSettings(String id) async {
+        await _closeBriefingModuleSettings(tester, id);
+        expectUnchangedLayout();
+      }
+
+      const icons = {
+        'fleet': Icons.directions_boat_filled_outlined,
+        'battle': Icons.remove_red_eye_outlined,
+      };
+      for (final entry in icons.entries) {
+        final id = entry.key;
+        await openSettings(id);
+        await tester.tap(find.byKey(Key('$id-capsule-logo')));
+        await tester.pumpAndSettle();
+        expect(layout.moduleShowLogo(id), isFalse);
+        await closeSettings(id);
+        expect(tabData(id).icon, isNull);
+        expect(tabData(id).label, isNotEmpty);
+
+        await openSettings(id);
+        await tester.tap(find.byKey(Key('$id-capsule-name')));
+        await tester.pumpAndSettle();
+        expect(layout.moduleShowName(id), isFalse);
+        await closeSettings(id);
+        expect(tabData(id).label, isEmpty);
+        expect(tabData(id).icon, entry.value);
+        final restoredHiddenAppearance = await LayoutSettingsController.load(
+          SharedPreferencesLayoutSettingsStore(),
+        );
+        expect(restoredHiddenAppearance.moduleShowLogo(id), isFalse);
+        expect(restoredHiddenAppearance.moduleShowName(id), isFalse);
+        restoredHiddenAppearance.dispose();
+
+        // Both appearance flags may be off, but the fallback icon must still
+        // open the same settings and allow restoring the name independently.
+        final tab = find.byKey(Key('dashboard-tab-$id'));
+        expect(
+          find.descendant(of: tab, matching: find.byIcon(entry.value)),
+          findsOneWidget,
+        );
+        await openSettings(id);
+        await tester.tap(find.byKey(Key('$id-capsule-name')));
+        await tester.pumpAndSettle();
+        await closeSettings(id);
+        expect(tabData(id).label, isNotEmpty);
+        expect(tabData(id).icon, isNull);
+      }
+
+      final restored = await LayoutSettingsController.load(
+        SharedPreferencesLayoutSettingsStore(),
+      );
+      for (final id in icons.keys) {
+        expect(restored.moduleShowLogo(id), isFalse);
+        expect(restored.moduleShowName(id), isTrue);
+      }
+      expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
+      expect(restored.dashboardCardOrder, order);
+      expect(restored.dashboardCardHidden, hidden);
+      expect(restored.dashboardCardCollapsed, collapsed);
+      restored.dispose();
+      expectUnchangedLayout();
+    },
+  );
+
+  testWidgets(
+    'home header customizer edits the existing resource configuration',
+    (tester) async {
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        uiSize: UiDisplaySize.normal,
+      );
+      addTearDown(layout.dispose);
+      await _tapWorkspaceNavigationItem(tester, 'settings');
+      await tester.pumpAndSettle();
+      await _tapWorkspaceNavigationItem(tester, 'game');
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.byKey(const Key('header-resource-material-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('header-resource-edit-mode')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('header-resource-filter')));
+      await tester.pumpAndSettle();
+      const id = headerFrameRefreshId;
+      final row = find.byKey(
+        const Key('header-resource-filter-row-frame-refresh'),
+      );
+      await tester.ensureVisible(row);
+      final before = layout.visibleHeaderResourceIds.contains(id);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(layout.visibleHeaderResourceIds.contains(id), !before);
+      await tester.tap(find.byKey(const Key('header-resource-filter-done')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('header-resource-edit-done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      await _tapWorkspaceNavigationItem(tester, 'game');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('header-resource-frame-refresh')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final size in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets('native home header opens a live checklist: $size', (
+      tester,
+    ) async {
+      const channel = MethodChannel(
+        'app.yahagi.kancollebrowser/native_warning',
+      );
+      final calls = <MethodCall>[];
+      final nativeResult = Completer<String?>();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return call.method == 'show' ? nativeResult.future : null;
+          });
+      addTearDown(() {
+        if (!nativeResult.isCompleted) nativeResult.complete(null);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+      final rendering = await GameRenderingModeController.load(
+        MemoryGameRenderingModeStore(
+          GameRenderingMode.nativeActivityExperimental,
+        ),
+      );
+      addTearDown(rendering.dispose);
+      var gameDisposals = 0;
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        uiSize: size,
+        renderingController: rendering,
+        gameSurface: _LifecycleProbe(onDispose: () => gameDisposals++),
+      );
+      addTearDown(layout.dispose);
+      await _tapWorkspaceNavigationItem(tester, 'settings');
+      await tester.pumpAndSettle();
+      await _tapWorkspaceNavigationItem(tester, 'game');
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.byKey(const Key('header-resource-material-1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('header-resource-filter')));
+      await tester.pumpAndSettle();
+      final shows = calls.where((call) => call.method == 'show').toList();
+      expect(shows, hasLength(1));
+      expect((shows.single.arguments as Map)['kind'], 'headerResources');
+      expect((shows.single.arguments as Map)['protectInputOnDismiss'], isFalse);
+      expect(find.byType(Dialog), findsNothing);
+      expect(gameDisposals, 0);
+      await layout.setUiLocked(true);
+      await tester.pumpAndSettle();
+      final dismisses = calls
+          .where((call) => call.method == 'dismiss')
+          .toList();
+      expect(dismisses, hasLength(1));
+      expect((dismisses.single.arguments as Map)['kind'], 'headerResources');
+      nativeResult.complete(null);
+      await tester.pumpAndSettle();
+      expect(gameDisposals, 0);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final mode in [
+    GameRenderingMode.standard,
+    GameRenderingMode.compatibility,
+    GameRenderingMode.canvasCompatibility,
+  ]) {
+    testWidgets('home header skips the closing guard: $mode', (tester) async {
+      final rendering = await GameRenderingModeController.load(
+        MemoryGameRenderingModeStore(mode),
+      );
+      addTearDown(rendering.dispose);
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        uiSize: UiDisplaySize.normal,
+        renderingController: rendering,
+      );
+      addTearDown(layout.dispose);
+      await _tapWorkspaceNavigationItem(tester, 'settings');
+      await tester.pumpAndSettle();
+      await _tapWorkspaceNavigationItem(tester, 'game');
+      await tester.pumpAndSettle();
+      await tester.longPress(
+        find.byKey(const Key('header-resource-material-1')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('header-resource-filter')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('header-resource-edit-mode')),
+        findsOneWidget,
+      );
+      final held = await tester.startGesture(
+        tester.getCenter(
+          find.byKey(const Key('header-resource-filter-dialog')),
+        ),
+      );
+      try {
+        await tester.tap(find.byKey(const Key('header-resource-filter-done')));
+        await tester.pump();
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.byKey(const Key('game-safety-input-guard')), findsNothing);
+      } finally {
+        await held.up();
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('native header cancels and detaches a replaced layout owner', (
+    tester,
+  ) async {
+    const channel = MethodChannel('app.yahagi.kancollebrowser/native_warning');
+    final calls = <MethodCall>[];
+    final nativeResult = Completer<String?>();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          return call.method == 'show' ? nativeResult.future : null;
+        });
+    addTearDown(() {
+      if (!nativeResult.isCompleted) nativeResult.complete(null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+    final rendering = await GameRenderingModeController.load(
+      MemoryGameRenderingModeStore(
+        GameRenderingMode.nativeActivityExperimental,
+      ),
+    );
+    addTearDown(rendering.dispose);
+    final browser = _NoopBrowserPort();
+    final previous = await _pumpMinimalShell(
+      tester,
+      size: const Size(1200, 700),
+      uiSize: UiDisplaySize.normal,
+      renderingController: rendering,
+      browserPort: browser,
+    );
+    addTearDown(previous.dispose);
+    await _tapWorkspaceNavigationItem(tester, 'settings');
+    await tester.pumpAndSettle();
+    await _tapWorkspaceNavigationItem(tester, 'game');
+    await tester.pumpAndSettle();
+    await tester.longPress(find.byKey(const Key('header-resource-material-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('header-resource-filter')));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method == 'show'), hasLength(1));
+    final replacement = await _pumpMinimalShell(
+      tester,
+      size: const Size(1200, 700),
+      uiSize: UiDisplaySize.normal,
+      renderingController: rendering,
+      browserPort: browser,
+    );
+    addTearDown(replacement.dispose);
+    expect(calls.where((call) => call.method == 'dismiss'), hasLength(1));
+    final updates = calls.where((call) => call.method == 'update').length;
+    final fitCalls = browser.fitGameScreenCalls;
+    await previous.toggleHeaderResourceVisible(headerSenkaId);
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method == 'update'), hasLength(updates));
+    expect(browser.fitGameScreenCalls, fitCalls);
+    nativeResult.complete(null);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final hd in [false, true]) {
+    testWidgets('home panel long press opens the live editor: HD=$hd', (
+      tester,
+    ) async {
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1200, 700),
+        uiSize: UiDisplaySize.normal,
+      );
+      addTearDown(layout.dispose);
+      if (hd) await layout.setHdEnabled(true);
+      await _tapWorkspaceNavigationItem(tester, 'settings');
+      await tester.pumpAndSettle();
+      await _tapWorkspaceNavigationItem(tester, 'game');
+      await tester.pumpAndSettle();
+      await _longPressInformationPanel(tester);
+      expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+      expect(find.byKey(const Key('dashboard-target-fleet')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('dashboard-edit-done')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('home panel long press edits the active HD fallback layout', (
+    tester,
+  ) async {
+    final layout = await _pumpMinimalShell(
+      tester,
+      size: const Size(600, 900),
+      uiSize: UiDisplaySize.normal,
+      displayMode: DisplayMode.landscape,
+    );
+    addTearDown(layout.dispose);
+    await layout.setHdEnabled(true);
+    await _tapWorkspaceNavigationItem(tester, 'settings');
+    await tester.pumpAndSettle();
+    await _tapWorkspaceNavigationItem(tester, 'game');
+    await tester.pumpAndSettle();
+    await _longPressInformationPanel(tester);
+    expect(find.byKey(const Key('dashboard-edit-done')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dashboard-edit-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('dashboard-edit-done')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final uiSize in UiDisplaySize.values) {
+    testWidgets('header game refresh reloads the full page in $uiSize', (
+      tester,
+    ) async {
+      final browser = _NoopBrowserPort();
+      final layout = await _pumpMinimalShell(
+        tester,
+        uiSize: uiSize,
+        browserPort: browser,
+      );
+      addTearDown(layout.dispose);
+      const refreshId = 'game-refresh';
+      final refresh = find.byKey(const Key('header-resource-game-refresh'));
+      expect(refresh, findsNothing);
+      await layout.setHeaderResourceOrder([
+        refreshId,
+        ...layout.headerResourceOrder.where((id) => id != refreshId),
+      ]);
+      await layout.toggleHeaderResourceVisible(refreshId);
+      await tester.pumpAndSettle();
+
+      expect(refresh, findsOneWidget);
+      expect(
+        find.descendant(of: refresh, matching: find.text('刷新游戏')),
+        findsOneWidget,
+      );
+      final reloads = browser.reloadCalls;
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(browser.reloadCalls, reloads + 1);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      await layout.toggleHeaderResourceVisible(refreshId);
+      await tester.pumpAndSettle();
+      expect(refresh, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final size in const [Size(390, 844), Size(800, 500)]) {
     testWidgets('English shell dashboard and navigation fit $size', (
@@ -1169,13 +2301,18 @@ void main() {
     expect(browserPort.fitGameScreenCalls, callsBeforeIme);
 
     tester.view.physicalSize = const Size(1000, 700);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(milliseconds: 199));
+    expect(browserPort.fitGameScreenCalls, callsBeforeIme);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
 
     expect(
       browserPort.fitGameScreenCalls,
-      callsBeforeIme + 4,
-      reason: 'real geometry changes must retain the existing recovery passes',
+      callsBeforeIme + 1,
+      reason: 'real geometry changes refit once after the window settles',
     );
+    await tester.pump(const Duration(seconds: 1));
+    expect(browserPort.fitGameScreenCalls, callsBeforeIme + 1);
   });
 
   testWidgets('auto zoom keeps the information panel compact', (tester) async {
@@ -1447,37 +2584,41 @@ void main() {
       closeTo(settingsLabelX, 0.1),
     );
     expect(find.text('应用推荐显示比例（游戏与菜单比例 67:33）'), findsOneWidget);
+    expect(find.text('游戏声音'), findsNothing);
+    await tester.tap(find.byKey(const Key('settings-tab-1')));
+    await tester.pumpAndSettle();
     expect(find.text('游戏声音'), findsOneWidget);
     expect(find.text('后台播放声音'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('settings-tab-1')));
+    expect(find.text('游戏模式（默认）'), findsOneWidget);
+    expect(find.text('纯浏览模式'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings-tab-2')));
     await tester.pumpAndSettle();
     expect(find.text('大破提醒'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('大破提醒')).dy,
-      lessThan(tester.getTopLeft(find.text('战斗状态效果')).dy),
+      lessThan(tester.getTopLeft(find.text('舰娘状态反馈')).dy),
     );
-    await tester.tap(find.byKey(const Key('settings-tab-2')));
-    await tester.pumpAndSettle();
-    expect(find.text('启用通知服务'), findsOneWidget);
     await tester.tap(find.byKey(const Key('settings-tab-3')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('settings-logout-label')), findsNothing);
-    expect(find.textContaining('VPN 状态'), findsNothing);
+    expect(find.text('启用系统通知'), findsOneWidget);
+    expect(
+      find.byKey(const Key('settings-top-notice-enabled')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const Key('settings-tab-4')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('settings-logout-label')));
-    await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.byKey(const Key('settings-logout-label'))).dx,
       closeTo(settingsLabelX, 0.1),
     );
-
-    expect(find.text('游戏模式（默认）'), findsOneWidget);
-    expect(find.text('纯浏览模式'), findsOneWidget);
     await tester.tap(find.byKey(const Key('settings-tab-5')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-logout-label')), findsNothing);
+    expect(find.text('纯浏览模式'), findsNothing);
+    await tester.tap(find.byKey(const Key('settings-tab-6')));
+    await tester.pumpAndSettle();
     expect(find.text('关于 ヤハギ', skipOffstage: false), findsWidgets);
-    expect(find.text('诊断与关于', skipOffstage: false), findsNothing);
     expect(find.text('安全边界', skipOffstage: false), findsNothing);
     await tester.tap(find.byKey(const Key('workspace-nav-game')));
     await tester.pumpAndSettle();
@@ -1612,7 +2753,7 @@ void main() {
     await _tapWorkspaceNavigationItem(tester, 'settings');
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('settings-tab-4')));
+    await tester.tap(find.byKey(const Key('settings-tab-1')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('纯浏览模式'));
     await tester.pumpAndSettle();
@@ -1620,11 +2761,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(captureModeController.mode, CaptureMode.browserOnly);
-    expect(find.text('纯浏览模式 · 数据捕获已关闭', skipOffstage: false), findsOneWidget);
     expect(
       find.text('纯浏览模式将在重新载入页面后停止数据捕获。', skipOffstage: false),
       findsOneWidget,
     );
+    await tester.tap(find.byKey(const Key('settings-tab-6')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('settings-diagnostics-entry')),
+    );
+    await tester.tap(find.byKey(const Key('settings-diagnostics-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('纯浏览模式 · 数据捕获已关闭', skipOffstage: false), findsOneWidget);
     gameCaptureController.dispose();
     gameStateController.dispose();
     battleController.dispose();
@@ -1683,7 +2831,12 @@ void main() {
     expect(find.byKey(const Key('unsupported-game-surface')), findsOneWidget);
     await _tapWorkspaceNavigationItem(tester, 'settings');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings-tab-4')));
+    await tester.tap(find.byKey(const Key('settings-tab-6')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('settings-diagnostics-entry')),
+    );
+    await tester.tap(find.byKey(const Key('settings-diagnostics-entry')));
     await tester.pumpAndSettle();
     expect(
       find.text('当前 WebView 不支持跨框架捕获', skipOffstage: false),
@@ -1753,7 +2906,12 @@ void main() {
 
     await _tapWorkspaceNavigationItem(tester, 'settings');
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings-tab-4')));
+    await tester.tap(find.byKey(const Key('settings-tab-6')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const Key('settings-diagnostics-entry')),
+    );
+    await tester.tap(find.byKey(const Key('settings-diagnostics-entry')));
     await tester.pumpAndSettle();
     expect(find.text('母港接口验证通过', skipOffstage: false), findsOneWidget);
     gameCaptureController.dispose();
@@ -2028,6 +3186,379 @@ void main() {
     toolbarController.dispose();
   });
 
+  for (final uiSize in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    testWidgets('fleet briefing opens the tapped ship at $uiSize', (
+      tester,
+    ) async {
+      final gameState = GameStateController(reducer: _HdMinimalStateReducer())
+        ..accept(portEvent);
+      await gameState.idle;
+      final layout = await _pumpMinimalShell(
+        tester,
+        size: const Size(1280, 800),
+        uiSize: uiSize,
+        gameState: gameState,
+      );
+      addTearDown(layout.dispose);
+      await layout.setDashboardDisplayMode(DashboardDisplayMode.tabs);
+      await tester.pumpAndSettle();
+      await _tapBriefingTab(tester, 'fleet');
+
+      await tester.tap(find.byKey(const Key('fleet-summary-selector-2')));
+      await tester.pumpAndSettle();
+      final ship = find.byKey(
+        Key(uiSize.isMinimal ? 'minimal-ship-row-4' : 'fleet-focus-portrait-4'),
+      );
+      await tester.ensureVisible(ship);
+      expect(ship.hitTestable(), findsOneWidget);
+      await tester.tap(ship);
+      await tester.pump();
+
+      final center = find.byType(FleetInformationCenter);
+      final target = find.byKey(const Key('fleet-focus-ship-4'));
+      final flagship = find.byKey(const Key('fleet-focus-ship-3'));
+      expect(center, findsOneWidget);
+      expect(target, findsOneWidget);
+      expect(flagship, findsNothing);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('fleet-button-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fleet-focus-ship-1')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('fleet-button-2')));
+      await tester.pumpAndSettle();
+      expect(flagship, findsOneWidget);
+      expect(target, findsNothing);
+
+      await tester.tap(find.byKey(const Key('workspace-nav-game')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(ship);
+      expect(ship.hitTestable(), findsOneWidget);
+      await tester.tap(ship);
+      await tester.pumpAndSettle();
+      expect(target, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('workspace-nav-game')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('workspace-nav-fleet')));
+      await tester.pumpAndSettle();
+      expect(flagship, findsNothing);
+      expect(target, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets(
+    'improvement table keeps its scroll position after visiting game',
+    (tester) async {
+      const entryCount = 64;
+      final planner = ImprovementPlannerController(
+        dataset: ImprovementDataset(
+          version: const ImprovementDatasetVersion(
+            dataVersion: 'scroll-test',
+            commitSha: '',
+          ),
+          entries: [
+            for (var id = 1; id <= entryCount; id++)
+              ImprovementEntry(
+                equipmentId: id,
+                baseCost: const ImprovementResourceCost(
+                  fuel: 10,
+                  ammo: 10,
+                  steel: 10,
+                  bauxite: 10,
+                ),
+                arrangements: const [
+                  ImprovementArrangement(
+                    secretaryId: null,
+                    secretaryLabel: '明石',
+                    weekdays: {DateTime.monday},
+                  ),
+                ],
+                stage0: const ImprovementStageCost.legacy([]),
+                stage1: const ImprovementStageCost.legacy([]),
+                upgrades: const [],
+              ),
+          ],
+        ),
+        clock: () => DateTime.utc(2026, 8, 10),
+      );
+      addTearDown(planner.dispose);
+      const gameSurfaceKey = Key('improvement-scroll-smoke-game-surface');
+      await _pumpMinimalShell(
+        tester,
+        size: const Size(1180, 700),
+        gameSurface: const ColoredBox(key: gameSurfaceKey, color: Colors.black),
+        improvementController: planner,
+        gameState: GameStateController(
+          initialState: GameState(
+            hasPortData: true,
+            masterSlotItems: {
+              for (var id = 1; id <= entryCount; id++)
+                id: MasterSlotItem(id: id, name: 'Test equipment $id'),
+            },
+          ),
+        ),
+      );
+
+      final construction = find.byKey(const Key('workspace-nav-construction'));
+      final game = find.byKey(const Key('workspace-nav-game'));
+      final improvement = find.byKey(
+        const Key('construction-mode-improvement'),
+      );
+      Finder tableScroll(String side) =>
+          find.byKey(PageStorageKey<String>('improvement-table-$side-scroll'));
+      final frozen = tableScroll('frozen');
+      final body = tableScroll('body');
+      final horizontal = tableScroll('horizontal');
+      double verticalOffset(Finder finder) =>
+          tester.widget<ListView>(finder).controller!.offset;
+      double horizontalOffset() =>
+          tester.widget<SingleChildScrollView>(horizontal).controller!.offset;
+
+      await tester.tap(construction);
+      await tester.pumpAndSettle();
+      await tester.tap(improvement);
+      await tester.pumpAndSettle();
+      await tester.drag(frozen, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(verticalOffset(body), closeTo(verticalOffset(frozen), .1));
+      expect(verticalOffset(body), greaterThan(100));
+
+      await tester.drag(horizontal, const Offset(0, -280));
+      await tester.pumpAndSettle();
+      final savedVertical = verticalOffset(body);
+      expect(savedVertical, greaterThan(400));
+      expect(verticalOffset(frozen), closeTo(savedVertical, .1));
+      await tester.drag(horizontal, const Offset(-340, 0));
+      await tester.pumpAndSettle();
+      final savedHorizontal = horizontalOffset();
+      expect(savedHorizontal, greaterThan(100));
+      final baseCostHeader = find.byKey(
+        const Key('improvement-header-base-cost-align'),
+      );
+      final savedHeaderX = tester.getTopLeft(baseCostHeader).dx;
+      final visibleRecipe = [
+        for (var id = 1; id <= entryCount; id++)
+          find.byKey(Key('improvement-favorite-$id')).hitTestable(),
+      ].firstWhere((finder) => finder.evaluate().isNotEmpty);
+      final savedRecipeY = tester.getTopLeft(visibleRecipe).dy;
+
+      for (var visit = 0; visit < 2; visit++) {
+        await tester.tap(game);
+        await tester.pumpAndSettle();
+        expect(frozen.hitTestable(), findsNothing);
+        expect(find.byKey(gameSurfaceKey).hitTestable(), findsOneWidget);
+        await tester.tap(construction);
+        await tester.pumpAndSettle();
+
+        expect(verticalOffset(frozen), closeTo(savedVertical, .1));
+        expect(verticalOffset(body), closeTo(savedVertical, .1));
+        expect(horizontalOffset(), closeTo(savedHorizontal, .1));
+        expect(tester.getTopLeft(baseCostHeader).dx, closeTo(savedHeaderX, .1));
+        expect(visibleRecipe, findsOneWidget);
+        expect(tester.getTopLeft(visibleRecipe).dy, closeTo(savedRecipeY, .1));
+      }
+    },
+  );
+
+  testWidgets('workspaces resume their views after visiting game', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    const memberId = 11;
+    final account = AccountSession(initialMemberId: memberId);
+    addTearDown(account.dispose);
+    final senka = SenkaController(store: _MemorySenkaStore(null));
+    addTearDown(senka.dispose);
+    const shipCount = 55;
+    final layout = await _pumpMinimalShell(
+      tester,
+      size: const Size(1280, 760),
+      localeCode: 'zh',
+      senkaController: senka,
+      gameState: GameStateController(
+        accountSession: account,
+        initialState: GameState(
+          memberId: memberId,
+          hasPortData: true,
+          masterShips: {
+            for (var id = 1; id <= shipCount; id++)
+              id: MasterShip(id: id, name: 'Smoke Ship $id', shipTypeId: 2),
+          },
+          ships: {
+            for (var id = 1; id <= shipCount; id++)
+              id: OwnedShip(id: id, masterId: id, level: id),
+          },
+          fleets: const [
+            Fleet(id: 1, name: 'Smoke Fleet', shipIds: [1]),
+          ],
+          quests: {
+            for (final id in [201, 202])
+              id: GameQuest(
+                id: id,
+                title: 'Smoke Quest $id',
+                detail: 'Smoke conditions $id',
+                category: 2,
+                type: 2,
+                state: 2,
+                progressFlag: 0,
+              ),
+          },
+        ),
+      ),
+    );
+    addTearDown(layout.dispose);
+
+    Future<void> open(String id) async {
+      final item = find.byKey(Key('workspace-nav-$id'));
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+    }
+
+    await open('quests');
+    await tester.tap(find.byKey(const Key('quest-card-202')));
+    await tester.pumpAndSettle();
+    final rewardsTab = find.byKey(const Key('quest-detail-tab-rewards'));
+    await tester.tap(rewardsTab);
+    await tester.pumpAndSettle();
+    expect(find.text('任务奖励'), findsNWidgets(2));
+    await open('game');
+    await open('quests');
+    expect(find.byKey(const Key('quest-detail-title-202')), findsOneWidget);
+    expect(find.text('任务奖励'), findsNWidgets(2));
+
+    await open('owned-inventory');
+    final shipTable = find.byKey(
+      const PageStorageKey('owned-inventory-table-ships'),
+    );
+    final inventoryList = find.descendant(
+      of: shipTable,
+      matching: find.byKey(
+        const PageStorageKey('owned-inventory-frozen-scroll'),
+      ),
+    );
+    ScrollController inventoryScroll() =>
+        tester.widget<ListView>(inventoryList).controller!;
+    final nameSort = find.byKey(const Key('ship-table-frozen-header'));
+    await tester.tap(nameSort);
+    await tester.pumpAndSettle();
+    final sortedTitle = tester
+        .widget<Text>(
+          find.descendant(of: nameSort, matching: find.byType(Text)).first,
+        )
+        .data;
+    expect(sortedTitle, contains(RegExp('[▲▼]')));
+    await tester.drag(inventoryList, const Offset(0, -390));
+    await tester.pumpAndSettle();
+    final inventoryOffset = inventoryScroll().offset;
+    expect(inventoryOffset, greaterThan(200));
+    await open('game');
+    await open('owned-inventory');
+    expect(
+      find.descendant(of: nameSort, matching: find.text(sortedTitle!)),
+      findsOneWidget,
+    );
+    expect(inventoryScroll().offset, closeTo(inventoryOffset, .1));
+
+    await open('settings');
+    await tester.tap(find.byKey(const Key('settings-tab-3')));
+    await tester.pumpAndSettle();
+    final notificationScroll = find.descendant(
+      of: find.byType(NotificationSettingsPage),
+      matching: find.byType(SingleChildScrollView),
+    );
+    final notificationOption = find.byKey(
+      const Key('notification-show-countdown-switch'),
+    );
+    await tester.ensureVisible(notificationOption);
+    await tester.pumpAndSettle();
+    expect(notificationOption.hitTestable(), findsOneWidget);
+    final settingsScroll = find
+        .descendant(of: notificationScroll, matching: find.byType(Scrollable))
+        .first;
+    final settingsOffset = tester
+        .state<ScrollableState>(settingsScroll)
+        .position
+        .pixels;
+    expect(settingsOffset, greaterThan(0));
+    await open('game');
+    await open('settings');
+    expect(notificationOption.hitTestable(), findsOneWidget);
+    expect(
+      tester.state<ScrollableState>(settingsScroll).position.pixels,
+      closeTo(settingsOffset, .1),
+    );
+
+    await open('expedition');
+    await tester.tap(find.byKey(const Key('expedition-mode-check')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('大成功'));
+    await tester.pumpAndSettle();
+    final targetMenu = find.byKey(const Key('expedition-target-menu'));
+    await tester.tap(targetMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('85%').last);
+    await tester.pumpAndSettle();
+    await open('game');
+    await open('expedition');
+    expect(
+      find.descendant(of: targetMenu, matching: find.text('85%')),
+      findsOneWidget,
+    );
+
+    await open('construction');
+    await tester.tap(find.byKey(const Key('construction-mode-development')));
+    // A previous test may have started loading the asset on its fake clock.
+    rootBundle.evict(DevelopmentRepository.assetPath);
+    await tester.runAsync(() async {
+      await tester.pump();
+      await rootBundle.loadString(DevelopmentRepository.assetPath);
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('development-mode-formula')));
+    await tester.pumpAndSettle();
+    final formula = find.byKey(const Key('development-formula-body'));
+    final formulaElement = tester.element(formula);
+    await open('game');
+    await open('construction');
+    expect(tester.element(formula), same(formulaElement));
+
+    await open('senka');
+    await tester.tap(find.byKey(const Key('senka-tab-calendar')));
+    await tester.pumpAndSettle();
+    final calendarDay = find.byKey(const Key('calendar-cell-2'));
+    await tester.tap(calendarDay);
+    await tester.pumpAndSettle();
+    final selectedDay = find
+        .ancestor(of: calendarDay, matching: find.byType(Semantics))
+        .first;
+    expect(tester.widget<Semantics>(selectedDay).properties.selected, isTrue);
+    await open('game');
+    await open('senka');
+    expect(tester.widget<Semantics>(selectedDay).properties.selected, isTrue);
+
+    final oldInventory = tester.element(
+      find.byKey(
+        const PageStorageKey('owned-inventory-table-ships'),
+        skipOffstage: false,
+      ),
+    );
+    await open('game');
+    account.selectMember(memberId + 1);
+    await tester.pumpAndSettle();
+    expect(oldInventory.mounted, isFalse);
+    await open('owned-inventory');
+    expect(
+      find.descendant(of: nameSort, matching: find.text(sortedTitle)),
+      findsNothing,
+    );
+    await open('quests');
+    expect(find.byKey(const Key('quest-detail-title-202')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('switches to fleet center without disposing the game surface', (
     tester,
   ) async {
@@ -2168,7 +3699,7 @@ void main() {
         matching: find.byType(Material),
       ),
     );
-    expect(dockTab.color, const Color(0xff8a6628));
+    expect(dockTab.color, const Color(0xff5b4829));
 
     await tester.tap(find.byKey(const Key('workspace-nav-construction')));
     await tester.pumpAndSettle();
@@ -2502,15 +4033,13 @@ void main() {
 
       // 4. Force Landscape in split-screen (window size stays 400x800!)
       await displayController.setDisplayMode(DisplayMode.landscape);
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
 
       // Layout switches to landscape layout (VerticalDivider)
       expect(find.byType(VerticalDivider), findsOneWidget);
       expect(find.byType(Divider), findsNothing);
-      expect(
-        browserPort.fitGameScreenCalls,
-        greaterThan(fitCallsBeforeLandscape),
-      );
+      expect(browserPort.fitGameScreenCalls, fitCallsBeforeLandscape + 1);
       expect(
         deactivations,
         0,
@@ -2523,7 +4052,8 @@ void main() {
       );
       expect(tester.element(find.byKey(probeKey)), same(originalElement));
 
-      // 5. Continuous rapid switching in split-screen (portrait -> auto -> landscape -> auto)
+      // 5. Rapid switching should retain the surface and fit only the last mode.
+      final fitCallsBeforeRapidSwitch = browserPort.fitGameScreenCalls;
       for (final mode in [
         DisplayMode.portrait,
         DisplayMode.auto,
@@ -2531,9 +4061,8 @@ void main() {
         DisplayMode.portrait,
         DisplayMode.auto,
       ]) {
-        final previousCalls = browserPort.fitGameScreenCalls;
         await displayController.setDisplayMode(mode);
-        await tester.pumpAndSettle();
+        await tester.pump();
 
         expect(
           deactivations,
@@ -2548,8 +4077,13 @@ void main() {
               'Continuous switching to $mode must never dispose PlatformView',
         );
         expect(tester.element(find.byKey(probeKey)), same(originalElement));
-        expect(browserPort.fitGameScreenCalls, greaterThan(previousCalls));
+        expect(browserPort.fitGameScreenCalls, fitCallsBeforeRapidSwitch);
       }
+      await tester.pump(const Duration(milliseconds: 199));
+      expect(browserPort.fitGameScreenCalls, fitCallsBeforeRapidSwitch);
+      await tester.pump(const Duration(milliseconds: 1));
+      await tester.pumpAndSettle();
+      expect(browserPort.fitGameScreenCalls, fitCallsBeforeRapidSwitch + 1);
     },
   );
 
@@ -2578,7 +4112,7 @@ void main() {
             .getRect(find.byKey(const Key('workspace-title-settings')))
             .size,
         'settings tabs': tester.getRect(find.byType(SettingsSegmented)).size,
-        for (var index = 0; index < 6; index++)
+        for (var index = 0; index < 7; index++)
           'settings tab $index': tester
               .getRect(find.byKey(Key('settings-tab-$index')))
               .size,
@@ -4652,24 +6186,37 @@ void main() {
           find.byType(GameSurfaceViewport, skipOffstage: false),
         );
 
-    testWidgets('minimal game reserves the bottom inset only above it', (
+    testWidgets('minimal game centers between the header and bottom edge', (
       tester,
     ) async {
       tester.view.viewPadding = const FakeViewPadding(bottom: 20);
       tester.view.padding = const FakeViewPadding(bottom: 20);
       addTearDown(tester.view.resetViewPadding);
       addTearDown(tester.view.resetPadding);
-      final layout = await _pumpMinimalShell(tester);
-      expect(viewport(tester).centerAboveBottomInset, isTrue);
-
-      // 横屏下「上方」导航栏排在游戏列下面，游戏不贴屏幕底边。
-      await layout.setWorkspaceMenuPosition('top');
+      final layout = await _pumpMinimalShell(
+        tester,
+        gameSurface: const ColoredBox(key: surfaceProbe, color: Colors.black),
+      );
+      await layout.setAutoZoom(false);
+      await layout.setGameAreaRatio(0.75);
       await tester.pumpAndSettle();
-      expect(viewport(tester).centerAboveBottomInset, isFalse);
+      final surface = find.byKey(surfaceProbe);
+      final fullHeight = tester.getRect(surface);
+      expect(fullHeight.top, closeTo(_minimalHeaderHeight, .001));
+      expect(fullHeight.bottom, closeTo(_phoneLandscape.height, .001));
+      expect(fullHeight.width / fullHeight.height, closeTo(1200 / 720, .001));
 
-      await layout.setWorkspaceMenuPosition('bottom');
+      await layout.setGameAreaRatio(0.60);
       await tester.pumpAndSettle();
-      expect(viewport(tester).centerAboveBottomInset, isFalse);
+      final widthLimited = tester.getRect(surface);
+      final topGap = widthLimited.top - _minimalHeaderHeight;
+      final bottomGap = _phoneLandscape.height - widthLimited.bottom;
+      expect(topGap, greaterThan(0));
+      expect(bottomGap, closeTo(topGap, .001));
+      expect(
+        widthLimited.width / widthLimited.height,
+        closeTo(1200 / 720, .001),
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -4776,7 +6323,6 @@ void main() {
         expect(find.byKey(const Key('minimal-menu-button')), findsNothing);
         // 常驻顶栏后的工作区仍按实际宽高选择游戏方向。
         expect(viewport(tester).isLandscape, isTrue);
-        expect(viewport(tester).centerAboveBottomInset, isTrue);
         expect(tester.takeException(), isNull);
       },
     );
@@ -4890,6 +6436,90 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets(
+      'fleet display edits refresh the panel without refitting the game',
+      (tester) async {
+        final originalFleetLabelMode = fleetSelectorLabelModeSetting;
+        setFleetSelectorLabelModeSetting(FleetSelectorLabelMode.customName);
+        addTearDown(
+          () => setFleetSelectorLabelModeSetting(originalFleetLabelMode),
+        );
+        final browserPort = _NoopBrowserPort();
+        final layout = await _pumpMinimalShell(
+          tester,
+          browserPort: browserPort,
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final card = find.byType(FleetSummaryCard);
+        final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+        final fitCalls = browserPort.fitGameScreenCalls;
+
+        await layout.setModuleShowLogo('fleet', false);
+        await tester.pump();
+        expect(tester.widget<FleetSummaryCard>(card).showLogo, isFalse);
+
+        await layout.setModuleShowName('fleet', false);
+        await layout.setFleetSelectorLabelMode(FleetSelectorLabelMode.number);
+        await layout.setFleetShipTypeLabelMode(
+          FleetShipTypeLabelMode.abbreviation,
+        );
+        await layout.setFleetDisplayFields({'hp', 'air-power'});
+        await layout.setHdFleetDisplayFields({'hp', 'firepower'});
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+        final fleet = tester.widget<FleetSummaryCard>(card);
+        expect(fleet.showTitle, isFalse);
+        expect(fleet.shipTypeLabelMode, FleetShipTypeLabelMode.abbreviation);
+        expect(fleet.visible, {'hp', 'air-power'});
+        expect(fleet.twoColumnVisible, {'hp', 'firepower'});
+        expect(tester.widget<MaterialApp>(find.byType(MaterialApp)), same(app));
+        expect(browserPort.fitGameScreenCalls, fitCalls);
+      },
+    );
+
+    testWidgets(
+      'module display edits refresh the panel without refitting the game',
+      (tester) async {
+        final originalRepairLabelMode = repairFleetSelectorLabelModeSetting;
+        setRepairFleetSelectorLabelModeSetting(
+          FleetSelectorLabelMode.customName,
+        );
+        addTearDown(
+          () => setRepairFleetSelectorLabelModeSetting(originalRepairLabelMode),
+        );
+        final browserPort = _NoopBrowserPort();
+        final layout = await _pumpMinimalShell(
+          tester,
+          browserPort: browserPort,
+        );
+        await layout.setDashboardCardOrder([
+          'repair',
+          ...layout.dashboardCardOrder.where((id) => id != 'repair'),
+        ]);
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+        final card = find.byType(RepairSummaryCard);
+        final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+        final fitCalls = browserPort.fitGameScreenCalls;
+
+        await layout.setModuleShowLogo('repair', false);
+        await tester.pump();
+        expect(tester.widget<RepairSummaryCard>(card).showLogo, isFalse);
+
+        await layout.setModuleShowName('repair', false);
+        await layout.setRepairFleetSelectorLabelMode(
+          FleetSelectorLabelMode.number,
+        );
+        await layout.setModuleDisplayFields('repair', {'empty'});
+        await tester.pumpAndSettle(const Duration(milliseconds: 250));
+
+        final repair = tester.widget<RepairSummaryCard>(card);
+        expect(repair.showTitle, isFalse);
+        expect(repair.visible, {'empty'});
+        expect(tester.widget<MaterialApp>(find.byType(MaterialApp)), same(app));
+        expect(browserPort.fitGameScreenCalls, fitCalls);
+      },
+    );
+
     testWidgets('switching compact and minimal keeps info card state', (
       tester,
     ) async {
@@ -4970,10 +6600,7 @@ void main() {
                 final column = gameColumn(tester);
                 expect(column.top, closeTo(_minimalHeaderHeight, .001));
                 expect(game.top, greaterThanOrEqualTo(column.top));
-                expect(
-                  game.bottom,
-                  lessThanOrEqualTo(column.bottom - inset + .01),
-                );
+                expect(game.bottom, closeTo(column.bottom, .01));
                 expect(game.width / game.height, closeTo(1200 / 720, .001));
                 expect(tester.takeException(), isNull);
               }

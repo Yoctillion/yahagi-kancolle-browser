@@ -5,18 +5,14 @@ import 'package:flutter/widgets.dart';
 
 import '../layout/adaptive_layout.dart';
 import '../layout/camera_avoidance.dart';
+import '../layout/window_layout_controller.dart';
 import '../settings/display_mode_store.dart';
 
 /// Displays the platform game surface while strictly maintaining the
 /// KanColle 1200:720 aspect ratio.
 ///
-/// In split-screen, vertical, or compact workspaces, width alignment is
-/// prioritized when the complete game fits in the available height. Shorter
-/// windows use height-constrained scaling so all four edges remain visible.
-///
-/// In widescreen landscape displays (e.g. standard phone landscape gaming),
-/// contain behavior is preserved with safe edge padding to avoid camera
-/// notches and vertical cropping.
+/// Fullscreen and windowed workspaces keep the complete game visible, leaving
+/// space around it when the available window has a different aspect ratio.
 ///
 /// Uses [CustomSingleChildLayout] so that the widget subtree hierarchy above
 /// the game surface remains completely stable across fullscreen toggles,
@@ -29,10 +25,10 @@ class GameSurfaceViewport extends StatefulWidget {
     this.aspectRatio = 1200 / 720,
     this.fullscreen = false,
     this.isLandscape = false,
+    this.fullscreenFitAxis,
     this.displayMode = DisplayMode.auto,
     this.fitWithinBounds = false,
-    this.centerAboveBottomInset = false,
-    this.avoidBottomInset = false,
+    this.avoidSystemInsets = false,
     this.viewPadding,
     this.backgroundColor = const Color(0xff0a1823),
   });
@@ -41,24 +37,25 @@ class GameSurfaceViewport extends StatefulWidget {
   final double aspectRatio;
   final bool fullscreen;
   final bool isLandscape;
+  final GameFitAxis? fullscreenFitAxis;
   final DisplayMode displayMode;
   final bool fitWithinBounds;
 
-  /// Centers the game inside the area above the bottom system inset, ignoring
-  /// width priority. Left/right insets are deliberately not reserved; the
-  /// caller's layout already accounts for them. No effect in fullscreen.
-  final bool centerAboveBottomInset;
-
-  /// Keeps the game above the bottom system inset (home indicator) wherever
-  /// it overlaps this viewport, also while docked in the workspace, shrinking
-  /// it instead of letting width-priority layout run under the inset.
-  ///
-  /// Docked side insets are deliberately ignored: they carry no system
-  /// gesture, so avoiding them would only shrink the game. Superseded by
-  /// [centerAboveBottomInset].
-  final bool avoidBottomInset;
+  /// Keeps the game clear of system insets the host window does not reserve
+  /// itself, as on iOS where the view always runs under the notch and home
+  /// indicator. Fullscreen fits inside the view padding; docked, the game only
+  /// shrinks where it overlaps the bottom inset, since docked side insets
+  /// carry no system gesture and avoiding them would just shrink the game.
+  final bool avoidSystemInsets;
   final EdgeInsets? viewPadding;
+
   final Color backgroundColor;
+
+  /// The native slot uses the actual workspace mode for window permission.
+  /// A missing viewport leaves callers on the conservative fullscreen policy.
+  static bool? fullscreenOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_GameSurfaceViewportMode>()
+      ?.fullscreen;
 
   /// Determines whether width-first alignment should be used.
   ///
@@ -144,6 +141,56 @@ class GameSurfaceViewport extends StatefulWidget {
     return Rect.fromLTWH(left, top, gameWidth, gameHeight);
   }
 
+  /// Fits the preferred window axis as far as both safe dimensions permit.
+  /// Complete content takes precedence over filling that axis. Preserve the
+  /// game ratio and align the safe bounds and origin to physical pixels.
+  static Rect computeAxisFitGameRect({
+    required double containerWidth,
+    required double containerHeight,
+    required double aspectRatio,
+    required GameFitAxis axis,
+    EdgeInsets padding = EdgeInsets.zero,
+    double devicePixelRatio = 1,
+  }) {
+    final availW = math.max(0.0, containerWidth - padding.horizontal);
+    final availH = math.max(0.0, containerHeight - padding.vertical);
+    if (availW <= 0 || availH <= 0 || aspectRatio <= 0) {
+      return computeContainGameRect(
+        containerWidth: containerWidth,
+        containerHeight: containerHeight,
+        aspectRatio: aspectRatio,
+        padding: padding,
+      );
+    }
+    final dpr = devicePixelRatio > 0 && devicePixelRatio.isFinite
+        ? devicePixelRatio
+        : 1.0;
+    double snap(double value) => (value * dpr + .5).floorToDouble() / dpr;
+    final safeLeft = (padding.left * dpr).ceilToDouble() / dpr;
+    final safeTop = (padding.top * dpr).ceilToDouble() / dpr;
+    final safeRight =
+        ((containerWidth - padding.right) * dpr).floorToDouble() / dpr;
+    final safeBottom =
+        ((containerHeight - padding.bottom) * dpr).floorToDouble() / dpr;
+    final safeWidth = math.max(0.0, safeRight - safeLeft);
+    final safeHeight = math.max(0.0, safeBottom - safeTop);
+    final double width;
+    final double height;
+    if (axis == GameFitAxis.width) {
+      width = math.min(safeWidth, safeHeight * aspectRatio);
+      height = width / aspectRatio;
+    } else {
+      height = math.min(safeHeight, safeWidth / aspectRatio);
+      width = height * aspectRatio;
+    }
+    return Rect.fromLTWH(
+      snap(safeLeft + (safeWidth - width) / 2),
+      snap(safeTop + (safeHeight - height) / 2),
+      width,
+      height,
+    );
+  }
+
   @override
   State<GameSurfaceViewport> createState() => _GameSurfaceViewportState();
 }
@@ -153,48 +200,49 @@ class _GameSurfaceViewportState extends State<GameSurfaceViewport> {
 
   @override
   Widget build(BuildContext context) {
-    final padding = widget.viewPadding ?? MediaQuery.viewPaddingOf(context);
-    final centerAbove = widget.centerAboveBottomInset && !widget.fullscreen;
     final camera = CameraAvoidanceScope.maybeOf(context);
-    final dockedAvoid =
-        widget.avoidBottomInset && !widget.fullscreen && !centerAbove;
-    final EdgeInsets effectivePadding;
-    if (widget.fullscreen) {
-      effectivePadding = camera?.gameViewPadding(padding) ?? padding;
-    } else if (centerAbove) {
-      effectivePadding = EdgeInsets.only(bottom: padding.bottom);
-    } else if (dockedAvoid) {
-      // The docked position is only known after layout, so the overlap is
-      // measured post-frame. Every workspace reflow that moves this box goes
-      // through a rebuild of it, which re-measures.
-      final screenHeight = MediaQuery.sizeOf(context).height;
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _measureDockedBottomInset(padding.bottom, screenHeight),
-      );
-      effectivePadding = EdgeInsets.only(bottom: _dockedBottomInset);
-    } else {
-      effectivePadding = EdgeInsets.zero;
+    var padding = EdgeInsets.zero;
+    var strictBottomInset = false;
+    if (widget.avoidSystemInsets) {
+      final view = widget.viewPadding ?? MediaQuery.viewPaddingOf(context);
+      if (widget.fullscreen) {
+        padding = camera?.gameViewPadding(view) ?? view;
+      } else {
+        // The docked position is only known after layout, so the overlap is
+        // measured post-frame. Every workspace reflow that moves this box goes
+        // through a rebuild of it, which re-measures.
+        final screenHeight = MediaQuery.sizeOf(context).height;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _measureDockedBottomInset(view.bottom, screenHeight),
+        );
+        padding = EdgeInsets.only(bottom: _dockedBottomInset);
+        strictBottomInset = true;
+      }
     }
 
-    return ColoredBox(
-      color: appColor(context, widget.backgroundColor),
-      child: ClipRect(
-        child: CustomSingleChildLayout(
-          delegate: _GameSurfaceLayoutDelegate(
-            aspectRatio: widget.aspectRatio,
-            fullscreen: widget.fullscreen,
-            isLandscape: widget.isLandscape,
-            displayMode: widget.displayMode,
-            fitWithinBounds:
-                widget.fitWithinBounds ||
-                centerAbove ||
-                (camera != null &&
-                    camera.enabled &&
-                    camera.cutoutEdges.isNotEmpty),
-            strictBottomInset: dockedAvoid,
-            padding: effectivePadding,
+    return _GameSurfaceViewportMode(
+      fullscreen: widget.fullscreen,
+      child: ColoredBox(
+        color: appColor(context, widget.backgroundColor),
+        child: ClipRect(
+          child: CustomSingleChildLayout(
+            delegate: _GameSurfaceLayoutDelegate(
+              aspectRatio: widget.aspectRatio,
+              fullscreen: widget.fullscreen,
+              isLandscape: widget.isLandscape,
+              fullscreenFitAxis: widget.fullscreenFitAxis,
+              devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+              displayMode: widget.displayMode,
+              fitWithinBounds:
+                  widget.fitWithinBounds ||
+                  (camera != null &&
+                      camera.enabled &&
+                      camera.cutoutEdges.isNotEmpty),
+              strictBottomInset: strictBottomInset,
+              padding: padding,
+            ),
+            child: widget.child,
           ),
-          child: widget.child,
         ),
       ),
     );
@@ -215,11 +263,26 @@ class _GameSurfaceViewportState extends State<GameSurfaceViewport> {
   }
 }
 
+final class _GameSurfaceViewportMode extends InheritedWidget {
+  const _GameSurfaceViewportMode({
+    required this.fullscreen,
+    required super.child,
+  });
+
+  final bool fullscreen;
+
+  @override
+  bool updateShouldNotify(_GameSurfaceViewportMode oldWidget) =>
+      fullscreen != oldWidget.fullscreen;
+}
+
 class _GameSurfaceLayoutDelegate extends SingleChildLayoutDelegate {
   const _GameSurfaceLayoutDelegate({
     required this.aspectRatio,
     required this.fullscreen,
     required this.isLandscape,
+    required this.fullscreenFitAxis,
+    required this.devicePixelRatio,
     required this.displayMode,
     required this.fitWithinBounds,
     required this.strictBottomInset,
@@ -229,6 +292,8 @@ class _GameSurfaceLayoutDelegate extends SingleChildLayoutDelegate {
   final double aspectRatio;
   final bool fullscreen;
   final bool isLandscape;
+  final GameFitAxis? fullscreenFitAxis;
+  final double devicePixelRatio;
   final DisplayMode displayMode;
   final bool fitWithinBounds;
   final bool strictBottomInset;
@@ -242,6 +307,19 @@ class _GameSurfaceLayoutDelegate extends SingleChildLayoutDelegate {
   Rect _calculateRect(Size size) {
     if (size.width <= 0 || size.height <= 0) {
       return Rect.zero;
+    }
+
+    if (fullscreen) {
+      return GameSurfaceViewport.computeAxisFitGameRect(
+        containerWidth: size.width,
+        containerHeight: size.height,
+        aspectRatio: aspectRatio,
+        axis:
+            fullscreenFitAxis ??
+            (isLandscape ? GameFitAxis.height : GameFitAxis.width),
+        padding: padding,
+        devicePixelRatio: devicePixelRatio,
+      );
     }
 
     final isWidthPriority = GameSurfaceViewport.shouldUseWidthPriority(
@@ -278,16 +356,16 @@ class _GameSurfaceLayoutDelegate extends SingleChildLayoutDelegate {
   }
 
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final rect = _calculateRect(size);
-    return Offset(rect.left, rect.top);
-  }
+  Offset getPositionForChild(Size size, Size childSize) =>
+      _calculateRect(size).topLeft;
 
   @override
   bool shouldRelayout(_GameSurfaceLayoutDelegate oldDelegate) {
     return oldDelegate.aspectRatio != aspectRatio ||
         oldDelegate.fullscreen != fullscreen ||
         oldDelegate.isLandscape != isLandscape ||
+        oldDelegate.fullscreenFitAxis != fullscreenFitAxis ||
+        oldDelegate.devicePixelRatio != devicePixelRatio ||
         oldDelegate.displayMode != displayMode ||
         oldDelegate.fitWithinBounds != fitWithinBounds ||
         oldDelegate.strictBottomInset != strictBottomInset ||

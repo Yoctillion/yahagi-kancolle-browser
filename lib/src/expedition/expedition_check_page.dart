@@ -1,3 +1,4 @@
+import '../widgets/app_popup_menu_button.dart';
 import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,19 @@ class _ExpeditionCheckPageState extends State<ExpeditionCheckPage> {
         );
     _accountSession.addListener(_onAccountChanged);
     _restoreMissionForFleet(fleetId);
+  }
+
+  @override
+  void didUpdateWidget(covariant ExpeditionCheckPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final requestedFleet = widget.initialFleetId;
+    if (requestedFleet != null &&
+        requestedFleet != oldWidget.initialFleetId &&
+        requestedFleet != fleetId) {
+      fleetId = requestedFleet;
+      missionId = expeditionRules.keys.first;
+      _restoreMissionForFleet(fleetId);
+    }
   }
 
   Future<void> _restoreMissionForFleet(int restoredFleetId) async {
@@ -828,7 +842,7 @@ class _TargetMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<int>(
+    return AppPopupMenuButton<int>(
       initialValue: target,
       onSelected: onSelected,
       color: appColor(context, Color(0xff1b263b)),

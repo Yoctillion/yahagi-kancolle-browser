@@ -1,10 +1,11 @@
 import '../theme/app_palette.dart';
 import '../widgets/app_segmented_style.dart';
 import '../localization/game_name_localizations.dart';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import '../layout/ui_scale.dart';
+import 'package:intl/intl.dart';
 
 import '../localization/ui_text.dart';
 import '../battle/battle_detail_strings.dart';
@@ -18,12 +19,19 @@ import '../fleet/header_resource_catalog.dart';
 import '../fleet/resource_trend_page.dart';
 import '../game_state/combat_state.dart';
 import '../game_state/game_state.dart';
+import '../sortie_experience/sortie_experience_controller.dart';
+import '../sortie_experience/sortie_experience_row.dart';
+import '../sortie_experience/sortie_experience_strings.dart';
 import '../widgets/filter_controls.dart';
 import '../widgets/frozen_data_table.dart';
 import 'expedition_log_catalog.dart';
 import 'battle_detail_page.dart';
 import 'logbook_database.dart';
+import 'logbook_experience_record.dart';
+import 'logbook_experience_strings.dart';
 import 'logbook_filter_panel.dart';
+
+part 'logbook_experience_page.dart';
 
 enum _LogbookCategory {
   sortie('出击'),
@@ -37,6 +45,14 @@ enum _LogbookCategory {
   final String label;
 }
 
+// The header and page controller share this visual order of stable route IDs.
+final _experienceTabIndex = _LogbookCategory.values.length;
+final _logbookTabOrder = [
+  _LogbookCategory.sortie.index,
+  _experienceTabIndex,
+  for (final category in _LogbookCategory.values.skip(1)) category.index,
+];
+
 const _heavyDamageColumnWidth = 166.0;
 const _heavyDamageHorizontalPadding = 6.0;
 
@@ -45,18 +61,20 @@ class LogbookPage extends StatefulWidget {
     super.key,
     required this.battleController,
     this.database,
+    this.sortieExperienceController,
     this.selectedTabIndex = 0,
     this.onTabChanged,
-    this.occupiedInsets = EdgeInsets.zero,
+    this.workspaceVisible = true,
+    this.sortieListRequest = 0,
   });
 
   final BattleController battleController;
   final LogbookDatabase? database;
+  final SortieExperienceController? sortieExperienceController;
   final int selectedTabIndex;
   final ValueChanged<int>? onTabChanged;
-
-  /// Space already occupied by surrounding workspace chrome at screen edges.
-  final EdgeInsets occupiedInsets;
+  final bool workspaceVisible;
+  final int sortieListRequest;
 
   @override
   State<LogbookPage> createState() => _LogbookPageState();
@@ -72,11 +90,11 @@ class _LogbookPageState extends State<LogbookPage>
     super.initState();
     _reportedTabIndex = widget.selectedTabIndex.clamp(
       0,
-      _LogbookCategory.values.length - 1,
+      _logbookTabOrder.length - 1,
     );
     _tabController = TabController(
-      length: _LogbookCategory.values.length,
-      initialIndex: _reportedTabIndex,
+      length: _logbookTabOrder.length,
+      initialIndex: _logbookTabOrder.indexOf(_reportedTabIndex),
       vsync: this,
     )..addListener(_reportTabChange);
   }
@@ -86,16 +104,17 @@ class _LogbookPageState extends State<LogbookPage>
     super.didUpdateWidget(oldWidget);
     final nextIndex = widget.selectedTabIndex.clamp(
       0,
-      _LogbookCategory.values.length - 1,
+      _logbookTabOrder.length - 1,
     );
-    if (_tabController.index != nextIndex) {
+    final nextPosition = _logbookTabOrder.indexOf(nextIndex);
+    if (_tabController.index != nextPosition) {
       _reportedTabIndex = nextIndex;
-      _tabController.animateTo(nextIndex);
+      _tabController.animateTo(nextPosition);
     }
   }
 
   void _reportTabChange() {
-    final index = _tabController.index;
+    final index = _logbookTabOrder[_tabController.index];
     if (index == _reportedTabIndex) return;
     _reportedTabIndex = index;
     widget.onTabChanged?.call(index);
@@ -111,27 +130,9 @@ class _LogbookPageState extends State<LogbookPage>
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    EdgeInsets remaining(EdgeInsets insets) => EdgeInsets.fromLTRB(
-      (insets.left - widget.occupiedInsets.left).clamp(0.0, double.infinity),
-      (insets.top - widget.occupiedInsets.top).clamp(0.0, double.infinity),
-      (insets.right - widget.occupiedInsets.right).clamp(0.0, double.infinity),
-      (insets.bottom - widget.occupiedInsets.bottom).clamp(
-        0.0,
-        double.infinity,
-      ),
-    );
-    // Insets describe screen edges, not the inner edge of the navigation dock.
-    // Keep only the part extending beyond the surrounding workspace chrome.
-    return MediaQuery(
-      data: media.copyWith(
-        padding: remaining(media.padding) / UiScale.of(context),
-        viewPadding: remaining(media.viewPadding) / UiScale.of(context),
-      ),
-      child: ListenableBuilder(
-        listenable: LogbookDatabase.accountSession,
-        builder: (context, _) => _buildAccountLogbook(context),
-      ),
+    return ListenableBuilder(
+      listenable: LogbookDatabase.accountSession,
+      builder: (context, _) => _buildAccountLogbook(context),
     );
   }
 
@@ -140,46 +141,107 @@ class _LogbookPageState extends State<LogbookPage>
     final scope = LogbookDatabase.accountSession.current;
     return KeyedSubtree(
       key: ValueKey((database, scope.generation)),
-      child: ColoredBox(
-        color: appColor(context, Color(0xff081521)),
-        // Both record lists and details consume device insets exactly once.
-        child: SafeArea(
-          top: false,
+      child: _LogbookVisibility(
+        visibleIndex: widget.workspaceVisible
+            ? _logbookTabOrder[_tabController.index]
+            : null,
+        child: ColoredBox(
+          color: appColor(context, Color(0xff081521)),
           child: TabBarView(
             controller: _tabController,
             physics: const NeverScrollableScrollPhysics(),
             children: [
-              _LogbookTablePage(
-                category: _LogbookCategory.sortie,
-                database: database,
-                battleController: widget.battleController,
-              ),
-              _LogbookTablePage(
-                category: _LogbookCategory.expedition,
-                database: database,
-                battleController: widget.battleController,
-              ),
-              _LogbookTablePage(
-                category: _LogbookCategory.construction,
-                database: database,
-                battleController: widget.battleController,
-              ),
-              _LogbookTablePage(
-                category: _LogbookCategory.development,
-                database: database,
-                battleController: widget.battleController,
-              ),
-              _LogbookTablePage(
-                category: _LogbookCategory.retirement,
-                database: database,
-                battleController: widget.battleController,
-              ),
-              ResourceTrendPage(database: database),
+              for (final index in _logbookTabOrder)
+                _RetainedLogbookTab(
+                  index: index,
+                  builder: (visible) {
+                    if (index == _experienceTabIndex) {
+                      return _LogbookExperiencePage(
+                        database: database,
+                        memberId: scope.memberId,
+                        visible: visible,
+                        sortieExperienceController:
+                            scope.isKnown &&
+                                identical(database, LogbookDatabase.instance)
+                            ? widget.sortieExperienceController
+                            : null,
+                      );
+                    }
+                    if (index == _LogbookCategory.resource.index) {
+                      return ResourceTrendPage(
+                        database: database,
+                        visible: visible,
+                      );
+                    }
+                    return _LogbookTablePage(
+                      category: _LogbookCategory.values[index],
+                      database: database,
+                      battleController: widget.battleController,
+                      visible: visible,
+                      listRequest: index == _LogbookCategory.sortie.index
+                          ? widget.sortieListRequest
+                          : 0,
+                    );
+                  },
+                ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+class _LogbookVisibility extends InheritedWidget {
+  const _LogbookVisibility({required this.visibleIndex, required super.child});
+
+  final int? visibleIndex;
+
+  static bool isVisible(BuildContext context, int index) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_LogbookVisibility>()!
+          .visibleIndex ==
+      index;
+
+  @override
+  bool updateShouldNotify(_LogbookVisibility oldWidget) =>
+      visibleIndex != oldWidget.visibleIndex;
+}
+
+class _RetainedLogbookTab extends StatefulWidget {
+  const _RetainedLogbookTab({required this.index, required this.builder});
+
+  final int index;
+  final Widget Function(bool visible) builder;
+
+  @override
+  State<_RetainedLogbookTab> createState() => _RetainedLogbookTabState();
+}
+
+class _RetainedLogbookTabState extends State<_RetainedLogbookTab>
+    with AutomaticKeepAliveClientMixin<_RetainedLogbookTab> {
+  bool _visited = false;
+
+  @override
+  bool get wantKeepAlive => _visited;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _LogbookVisibility.isVisible(context, widget.index);
+    if (!_visited && visible) {
+      _visited = true;
+      updateKeepAlive();
+    }
+    super.build(context);
+    return _visited
+        ? TickerMode(
+            enabled: visible,
+            child: ExcludeFocus(
+              excluding: !visible,
+              child: widget.builder(visible),
+            ),
+          )
+        : const SizedBox.shrink();
   }
 }
 
@@ -201,7 +263,7 @@ const _logbookTabStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w800);
 
 class _LogbookSegmentedState extends State<LogbookSegmented> {
   final _scrollController = ScrollController();
-  final _tabKeys = [for (final _ in _LogbookCategory.values) GlobalKey()];
+  final _tabKeys = [for (final _ in _logbookTabOrder) GlobalKey()];
   double? _viewportWidth;
 
   @override
@@ -234,8 +296,11 @@ class _LogbookSegmentedState extends State<LogbookSegmented> {
   @override
   Widget build(BuildContext context) {
     final labels = [
-      for (final category in _LogbookCategory.values)
-        uiText(context, category.label),
+      for (final index in _logbookTabOrder)
+        if (index == _experienceTabIndex)
+          LogbookExperienceStrings.of(context).tab
+        else
+          uiText(context, _LogbookCategory.values[index].label),
     ];
     final textWidths = [
       for (final label in labels) _tabTextWidth(context, label),
@@ -243,15 +308,22 @@ class _LogbookSegmentedState extends State<LogbookSegmented> {
     final widths = [
       for (final width in textWidths) (width + 16).clamp(48.0, double.infinity),
     ];
-    Widget button(int index) => KeyedSubtree(
-      key: _tabKeys[index],
-      child: _LogbookSegmentButton(
-        key: Key('logbook-tab-${_LogbookCategory.values[index].name}'),
-        selected: index == widget.selectedIndex,
-        label: labels[index],
-        onTap: () => widget.onChanged(index),
-      ),
-    );
+    Widget button(int position) {
+      final index = _logbookTabOrder[position];
+      final id = index == _experienceTabIndex
+          ? 'experience'
+          : _LogbookCategory.values[index].name;
+      return KeyedSubtree(
+        key: _tabKeys[index],
+        child: _LogbookSegmentButton(
+          key: Key('logbook-tab-$id'),
+          selected: index == widget.selectedIndex,
+          label: labels[position],
+          onTap: () => widget.onChanged(index),
+        ),
+      );
+    }
+
     return Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
@@ -360,11 +432,15 @@ class _LogbookTablePage extends StatefulWidget {
     required this.category,
     required this.database,
     required this.battleController,
+    required this.visible,
+    required this.listRequest,
   });
 
   final _LogbookCategory category;
   final LogbookDatabase database;
   final BattleController battleController;
+  final bool visible;
+  final int listRequest;
 
   @override
   State<_LogbookTablePage> createState() => _LogbookTablePageState();
@@ -419,8 +495,16 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       _refreshQueued = false;
       _hasMore = true;
       _loadSortieFilterCatalog();
+      _refreshLatest();
     }
-    _refreshLatest();
+    if (oldWidget.listRequest != widget.listRequest) {
+      _selectedDetail = null;
+      _loadingDetailRowId = null;
+    }
+    if (widget.visible && !oldWidget.visible && _refreshQueued) {
+      _refreshQueued = false;
+      _refreshLatest();
+    }
   }
 
   @override
@@ -441,7 +525,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
 
   Future<void> _refreshLatest() async {
     if (!mounted) return;
-    if (_refreshing || _loading) {
+    if (!widget.visible || _refreshing || _loading) {
       _refreshQueued = true;
       return;
     }
@@ -493,7 +577,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
   }
 
   Future<void> _loadMore() async {
-    if (_loading || _refreshing || !_hasMore) return;
+    if (!widget.visible || _loading || _refreshing || !_hasMore) return;
     _loading = true;
     final generation = _queryGeneration;
     try {
@@ -520,7 +604,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
         _loading = false;
       }
     });
-    if (_refreshQueued && !_loading && !_refreshing) {
+    if (widget.visible && _refreshQueued && !_loading && !_refreshing) {
       _refreshQueued = false;
       Future<void>.microtask(() {
         if (mounted && generation == _queryGeneration) _refreshLatest();
@@ -956,7 +1040,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
 
   Future<void> _showFilter() async {
     await _loadSortieFilterCatalog();
-    if (!mounted) return;
+    if (!mounted || !widget.visible) return;
     final button =
         _filterButtonAnchor.currentContext?.findRenderObject() as RenderBox?;
     if (button == null) return;
@@ -970,7 +1054,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
       values: <String, String>{...defaults, ..._filters},
       defaults: defaults,
     );
-    if (selected == null || !mounted) return;
+    if (selected == null || !mounted || !widget.visible) return;
     _queryGeneration += 1;
     _loading = false;
     _refreshing = false;
@@ -1089,6 +1173,7 @@ class _LogbookTablePageState extends State<_LogbookTablePage> {
           scrollableHeaders: spec.headers,
           scrollableCells: (index) => spec.cells(rows[index]),
           rowHeights: [for (final row in rows) _rowHeight(row, context)],
+          verticalAnchorKeys: [for (final row in rows) row['id']],
           onEndReached: _loadMore,
           onRowTap: widget.category == _LogbookCategory.sortie
               ? (index) => _openBattleDetail(rows[index])

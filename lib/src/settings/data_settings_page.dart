@@ -2,7 +2,6 @@ import '../theme/app_palette.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
 
 import '../account/account_session.dart';
@@ -14,7 +13,6 @@ import '../battle/fcd_map_controller.dart';
 import '../browser/game_browser_controller.dart';
 import '../browser/game_resource_cache_controller.dart';
 import '../capture/capture_mode_controller.dart';
-import '../capture/capture_mode_selector.dart';
 import '../capture/game_capture_controller.dart';
 import '../diagnostics/diagnostic_controller.dart';
 import '../game_state/game_state_controller.dart';
@@ -24,6 +22,7 @@ import '../logbook/logbook_database.dart';
 import '../localization/record_backup_strings.dart';
 import '../prototype_status_controller.dart';
 import '../quest/quest_catalog_controller.dart';
+import '../quest/quest_progress_rules_controller.dart';
 import '../senka/senka_controller.dart';
 import '../telemetry/telemetry_controller.dart';
 import '../toolbox/composition_record_store.dart';
@@ -32,17 +31,16 @@ import '../toolbox/sortie_map_query/enemy_catalog_controller.dart';
 import '../kcwiki_report/kcwiki_report_settings.dart';
 import '../kcwiki_report/kcwiki_report_transport.dart';
 import '../widgets/top_notice.dart';
-import '../widgets/adaptive_input_dialog.dart';
-import 'diagnostic_user_section.dart';
-import 'diagnostics_section.dart';
 import 'fcd_map_update_section.dart';
 import 'game_rendering_mode_controller.dart';
 import 'game_resource_cache_section.dart';
 import 'quest_catalog_update_section.dart';
+import 'quest_progress_update_section.dart';
 import 'sortie_map_catalog_update_section.dart';
 import 'enemy_catalog_update_section.dart';
 import 'settings_ui_helpers.dart';
 import 'record_backup_section.dart';
+import 'settings_organization_strings.dart';
 
 class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
   const DataSettingsPage({
@@ -61,6 +59,7 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     this.gameRenderingModeController,
     this.fcdMapController,
     this.questCatalogController,
+    this.questProgressRulesController,
     this.sortieMapCatalogController,
     this.enemyCatalogController,
     this.improvementPlannerController,
@@ -84,6 +83,7 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
   final GameRenderingModeController? gameRenderingModeController;
   final FcdMapController? fcdMapController;
   final QuestCatalogController? questCatalogController;
+  final QuestProgressRulesController? questProgressRulesController;
   final SortieMapCatalogController? sortieMapCatalogController;
   final EnemyCatalogController? enemyCatalogController;
   final ImprovementPlannerController? improvementPlannerController;
@@ -103,6 +103,43 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     final l10n =
         AppLocalizations.of(context) ??
         lookupAppLocalizations(const Locale('zh'));
+    final updates = <Widget>[
+      if (fcdMapController case final controller?)
+        FcdMapUpdateSection(
+          key: const Key('settings-data-update-fcd'),
+          controller: controller,
+        ),
+      if (sortieMapCatalogController case final controller?)
+        SortieMapCatalogUpdateSection(
+          key: const Key('settings-data-update-maps'),
+          controller: controller,
+        ),
+      if (enemyCatalogController case final controller?)
+        EnemyCatalogUpdateSection(
+          key: const Key('settings-data-update-enemies'),
+          controller: controller,
+        ),
+      if (questCatalogController case final controller?)
+        QuestCatalogUpdateSection(
+          key: const Key('settings-data-update-quests'),
+          controller: controller,
+        ),
+      if (questProgressRulesController case final controller?)
+        QuestProgressUpdateSection(
+          key: const Key('settings-data-update-quest-progress'),
+          controller: controller,
+        ),
+      if (improvementPlannerController case final controller?)
+        ImprovementDatasetUpdateSection(
+          key: const Key('settings-data-update-improvement'),
+          controller: controller,
+        ),
+      if (shipSubtitleCatalogController case final controller?)
+        ShipSubtitleUpdateSection(
+          key: const Key('settings-data-update-translations'),
+          controller: controller,
+        ),
+    ];
     return Container(
       color: appColor(context, const Color(0xff0d1a26)),
       child: SingleChildScrollView(
@@ -110,210 +147,89 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            buildSectionTitle(l10n.logoutAndClear),
-            buildCard(
-              child: buildActionTile(
-                title: l10n.logoutAndClear,
-                titleKey: const Key('settings-logout-label'),
-                subtitle: l10n.logoutAndClearDesc,
-                trailing: Icon(
-                  Icons.logout,
-                  color: appColor(context, Color(0xffd4a85f)),
-                ),
-                onTap: () => _logoutAndClear(context, l10n),
+            if (updates.isNotEmpty) ...[
+              buildSectionTitle(
+                settingsOrganizationText(context, 'settingsGroupDataUpdates'),
               ),
-            ),
-            const SizedBox(height: 24),
-            buildSectionTitle(l10n.captureMode),
-            buildCard(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: CaptureModeSelector(controller: captureModeController),
-              ),
-            ),
-            if (kcwikiReportController case final controller?) ...<Widget>[
+              buildCard(child: Column(children: _divided(updates))),
               const SizedBox(height: 24),
-              buildSectionTitle(l10n.kcwikiReportSection),
-              buildCard(
-                child: AnimatedBuilder(
-                  animation: controller,
-                  builder: (context, _) => buildSwitchTile(
-                    switchKey: const Key('kcwiki-report-switch'),
-                    title: l10n.kcwikiReportTitle,
-                    subtitle: _kcwikiReportSubtitle(l10n, controller),
-                    value: controller.enabled,
-                    onChanged: (enabled) => unawaited(
-                      _setKcwikiReportEnabled(
-                        context,
-                        l10n,
-                        controller,
-                        enabled,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
             ],
-            if (diagnosticController case final diagnostics?) ...<Widget>[
-              const SizedBox(height: 24),
-              buildSectionTitle(l10n.diagnosticLoggingSection),
-              buildCard(
-                child: Column(
-                  children: <Widget>[
-                    AnimatedBuilder(
-                      animation: diagnostics,
-                      builder: (context, _) => buildSwitchTile(
-                        switchKey: const Key('diagnosticLoggingSwitch'),
-                        title: l10n.diagnosticLoggingTitle,
-                        subtitle: l10n.diagnosticLoggingDesc,
-                        value: diagnostics.enabled,
-                        onChanged: diagnostics.setEnabled,
-                      ),
-                    ),
-                    if (telemetryController case final telemetry?) ...<Widget>[
-                      Divider(
-                        color: appColor(context, Color(0xff294052)),
-                        height: 1,
-                      ),
-                      AnimatedBuilder(
-                        animation: telemetry,
-                        builder: (context, _) => buildSwitchTile(
-                          switchKey: const Key('telemetryStatsSwitch'),
-                          title: l10n.telemetryAnonymousStatsTitle,
-                          subtitle: l10n.telemetryAnonymousStatsDesc,
-                          value: telemetry.enabled,
-                          onChanged: telemetry.setEnabled,
-                        ),
-                      ),
-                    ],
-                    Divider(
-                      color: appColor(context, Color(0xff294052)),
-                      height: 1,
-                    ),
-                    DiagnosticUserSection(controller: diagnostics),
-                  ],
-                ),
-              ),
-            ],
-            if (showDeveloperDiagnostics) ...<Widget>[
-              const SizedBox(height: 24),
-              buildSectionTitle(l10n.diagnosticsAndAbout),
-              buildCard(
-                child: DiagnosticsSection(
-                  browserController: browserController,
-                  captureModeController: captureModeController,
-                  gameCaptureController: gameCaptureController,
-                  prototypeStatusController: prototypeStatusController,
-                  gameRenderingModeController: gameRenderingModeController,
-                ),
-              ),
-            ],
-            if (fcdMapController != null ||
-                questCatalogController != null ||
-                sortieMapCatalogController != null ||
-                enemyCatalogController != null ||
-                improvementPlannerController != null ||
-                shipSubtitleCatalogController != null) ...<Widget>[
-              const SizedBox(height: 24),
-              buildSectionTitle(l10n.fcdMapSectionTitle),
-              buildCard(
-                child: Column(
-                  children: <Widget>[
-                    if (fcdMapController case final controller?)
-                      FcdMapUpdateSection(controller: controller),
-                    if (fcdMapController != null &&
-                        questCatalogController != null)
-                      const Divider(height: 1),
-                    if (questCatalogController case final controller?)
-                      QuestCatalogUpdateSection(controller: controller),
-                    if ((fcdMapController != null ||
-                            questCatalogController != null) &&
-                        sortieMapCatalogController != null)
-                      const Divider(height: 1),
-                    if (sortieMapCatalogController case final controller?)
-                      SortieMapCatalogUpdateSection(controller: controller),
-                    if (sortieMapCatalogController != null &&
-                        enemyCatalogController != null)
-                      const Divider(height: 1),
-                    if (enemyCatalogController case final controller?)
-                      EnemyCatalogUpdateSection(controller: controller),
-                    if ((fcdMapController != null ||
-                            questCatalogController != null ||
-                            sortieMapCatalogController != null ||
-                            enemyCatalogController != null) &&
-                        improvementPlannerController != null)
-                      const Divider(height: 1),
-                    if (improvementPlannerController case final controller?)
-                      ImprovementDatasetUpdateSection(controller: controller),
-                    if (shipSubtitleCatalogController
-                        case final controller?) ...[
-                      if (fcdMapController != null ||
-                          questCatalogController != null ||
-                          sortieMapCatalogController != null ||
-                          enemyCatalogController != null ||
-                          improvementPlannerController != null)
-                        const Divider(height: 1),
-                      ShipSubtitleUpdateSection(controller: controller),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-            if (gameResourceCacheController case final controller?) ...<Widget>[
-              const SizedBox(height: 24),
+            if (gameResourceCacheController case final controller?) ...[
               buildSectionTitle(l10n.gameResourceCacheTitle),
               buildCard(
                 child: GameResourceCacheSection(controller: controller),
               ),
-            ],
-            if (_backupService case final backup?) ...<Widget>[
               const SizedBox(height: 24),
+            ],
+            if (_backupService case final backup?) ...[
               buildSectionTitle(RecordBackupStrings.of(context).section),
               buildCard(child: RecordBackupSection(service: backup)),
+              const SizedBox(height: 24),
             ],
-            const SizedBox(height: 24),
-            buildSectionTitle(l10n.storageAndCache),
-            buildCard(
-              child: Column(
-                children: <Widget>[
-                  if (senkaController case final controller?) ...<Widget>[
-                    AnimatedBuilder(
-                      animation: controller,
-                      builder: (context, _) => buildActionTile(
-                        key: const Key('settings-base-senka-summary'),
-                        title: l10n.baseSenkaManualInputLabel,
-                        subtitle: l10n.baseSenkaCurrentValue(
-                          controller.monthBaseSenka.toStringAsFixed(2),
+            if (kcwikiReportController != null ||
+                telemetryController != null) ...[
+              buildSectionTitle(
+                settingsOrganizationText(
+                  context,
+                  'settingsGroupDataSharingPrivacy',
+                ),
+              ),
+              buildCard(
+                child: Column(
+                  children: _divided([
+                    if (kcwikiReportController case final controller?)
+                      AnimatedBuilder(
+                        animation: controller,
+                        builder: (context, _) => buildSwitchTile(
+                          switchKey: const Key('kcwiki-report-switch'),
+                          title: l10n.kcwikiReportTitle,
+                          subtitle: _kcwikiReportSubtitle(l10n, controller),
+                          value: controller.enabled,
+                          onChanged: (enabled) => unawaited(
+                            _setKcwikiReportEnabled(
+                              context,
+                              l10n,
+                              controller,
+                              enabled,
+                            ),
+                          ),
                         ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            IconButton(
-                              key: const Key('settings-set-base-senka'),
-                              tooltip: l10n.baseSenkaManualTitle,
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () =>
-                                  _setBaseSenka(context, l10n, controller),
+                      ),
+                    if (telemetryController case final telemetry?)
+                      AnimatedBuilder(
+                        animation: telemetry,
+                        builder: (context, _) => Column(
+                          children: [
+                            buildSwitchTile(
+                              switchKey: const Key('telemetryStatsSwitch'),
+                              title: l10n.telemetryAnonymousStatsTitle,
+                              subtitle: l10n.telemetryAnonymousStatsDesc,
+                              value: telemetry.enabled,
+                              onChanged: telemetry.setEnabled,
                             ),
-                            IconButton(
-                              key: const Key('settings-reset-base-senka'),
-                              tooltip: l10n.baseSenkaResetTitle,
-                              icon: const Icon(Icons.restart_alt),
-                              onPressed: () =>
-                                  _resetBaseSenka(context, l10n, controller),
-                            ),
+                            if (telemetry.saveFailed)
+                              buildActionTile(
+                                key: const Key('telemetry-save-retry'),
+                                title: l10n.telemetryRetrySave,
+                                subtitle: l10n.telemetrySaveFailed,
+                                trailing: const Icon(Icons.refresh),
+                                onTap: () =>
+                                    telemetry.setEnabled(telemetry.enabled),
+                              ),
                           ],
                         ),
                       ),
-                    ),
-                    Divider(
-                      color: appColor(context, Color(0xff294052)),
-                      height: 1,
-                    ),
-                  ],
+                  ]),
+                ),
+              ),
+              const SizedBox(height: 24),
+            ],
+            buildSectionTitle(
+              settingsOrganizationText(context, 'settingsGroupClearLocalData'),
+            ),
+            buildCard(
+              child: Column(
+                children: _divided([
                   buildActionTile(
                     key: const Key('settings-clear-quest-cache'),
                     title: l10n.clearQuestCache,
@@ -332,9 +248,12 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
                       }
                     },
                   ),
-                  Divider(
-                    color: appColor(context, Color(0xff294052)),
-                    height: 1,
+                  buildActionTile(
+                    key: const Key('settings-clear-web-cache'),
+                    title: l10n.clearWebCache,
+                    subtitle: l10n.clearWebCacheDesc,
+                    trailing: const Icon(Icons.cleaning_services_outlined),
+                    onTap: () => _clearWebCache(context, l10n),
                   ),
                   buildActionTile(
                     key: const Key('settings-clear-logbook'),
@@ -342,10 +261,6 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
                     subtitle: RecordBackupStrings.of(context).clearLogbookHint,
                     trailing: const Icon(Icons.delete_forever_outlined),
                     onTap: () => _clearLogbook(context, l10n),
-                  ),
-                  Divider(
-                    color: appColor(context, Color(0xff294052)),
-                    height: 1,
                   ),
                   buildActionTile(
                     key: const Key('settings-clear-composition-records'),
@@ -356,18 +271,7 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
                     trailing: const Icon(Icons.delete_forever_outlined),
                     onTap: () => _clearCompositionRecords(context, l10n),
                   ),
-                  Divider(
-                    color: appColor(context, Color(0xff294052)),
-                    height: 1,
-                  ),
-                  buildActionTile(
-                    key: const Key('settings-clear-web-cache'),
-                    title: l10n.clearWebCache,
-                    subtitle: l10n.clearWebCacheDesc,
-                    trailing: const Icon(Icons.cleaning_services_outlined),
-                    onTap: () => _clearWebCache(context, l10n),
-                  ),
-                ],
+                ]),
               ),
             ),
             ...?additionalSections,
@@ -377,6 +281,13 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
       ),
     );
   }
+
+  List<Widget> _divided(List<Widget> children) => [
+    for (var index = 0; index < children.length; index++) ...[
+      if (index > 0) const Divider(height: 1),
+      children[index],
+    ],
+  ];
 
   String _kcwikiReportSubtitle(
     AppLocalizations l10n,
@@ -452,6 +363,7 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
         return;
       }
       final confirmed = await showDialog<bool>(
+        barrierDismissible: false,
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(l10n.kcwikiReportConfirmTitle),
@@ -488,52 +400,6 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     }
   }
 
-  Future<void> _logoutAndClear(
-    BuildContext context,
-    AppLocalizations l10n,
-  ) async {
-    final session = _accountSession;
-    final scope = session.current;
-    final confirmed = await _showAccountDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.logoutConfirmTitle),
-        content: Text(l10n.logoutConfirmDesc),
-        backgroundColor: appColor(context, const Color(0xff142735)),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.confirmClear),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !session.isCurrent(scope)) return;
-    try {
-      await browserController.logoutAndClearSession();
-      if (context.mounted) {
-        TopNotice.show(
-          context,
-          message: l10n.logoutSucceeded,
-          tone: TopNoticeTone.success,
-        );
-      }
-    } catch (_) {
-      if (context.mounted) {
-        TopNotice.show(
-          context,
-          message: l10n.logoutFailed,
-          tone: TopNoticeTone.error,
-        );
-      }
-    }
-  }
-
   Future<void> _clearWebCache(
     BuildContext context,
     AppLocalizations l10n,
@@ -553,68 +419,6 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
         tone: TopNoticeTone.success,
       );
     }
-  }
-
-  Future<void> _resetBaseSenka(
-    BuildContext context,
-    AppLocalizations l10n,
-    SenkaController controller,
-  ) async {
-    final session = _accountSession;
-    final scope = session.current;
-    final confirmed = await _showAccountDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('settings-reset-base-senka-dialog'),
-        title: Text(l10n.baseSenkaResetConfirmTitle),
-        content: Text(l10n.baseSenkaResetConfirmDesc),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: Text(l10n.cancel),
-          ),
-          TextButton(
-            key: const Key('settings-reset-base-senka-confirm'),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: Text(l10n.confirmClear),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !session.isCurrent(scope)) return;
-    final saved = await controller.resetBaseSenka();
-    if (!context.mounted || !session.isCurrent(scope)) return;
-    TopNotice.show(
-      context,
-      message: saved ? l10n.baseSenkaResetSuccess : l10n.baseSenkaSaveFailed,
-      tone: saved ? TopNoticeTone.success : TopNoticeTone.error,
-    );
-  }
-
-  Future<void> _setBaseSenka(
-    BuildContext context,
-    AppLocalizations l10n,
-    SenkaController controller,
-  ) async {
-    final session = _accountSession;
-    final scope = session.current;
-    final value = await _showAccountDialog<double>(
-      context: context,
-      builder: (_) => _BaseSenkaInputDialog(
-        l10n: l10n,
-        initialValue: controller.monthBaseSenka,
-      ),
-    );
-    if (value == null || !session.isCurrent(scope)) return;
-    final saved = await controller.setBaseSenka(value);
-    if (!context.mounted || !session.isCurrent(scope)) return;
-    TopNotice.show(
-      context,
-      message: saved
-          ? l10n.baseSenkaSetSuccess(value.toStringAsFixed(2))
-          : l10n.baseSenkaSaveFailed,
-      tone: saved ? TopNoticeTone.success : TopNoticeTone.error,
-    );
   }
 
   Future<void> _clearLogbook(
@@ -764,7 +568,11 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     );
     final result = accountScoped
         ? _showAccountDialog<bool>(context: context, builder: builder)
-        : showDialog<bool>(context: context, builder: builder);
+        : showDialog<bool>(
+            barrierDismissible: false,
+            context: context,
+            builder: builder,
+          );
     return await result ?? false;
   }
 
@@ -774,7 +582,11 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
   }) async {
     final session = _accountSession;
     final scope = session.current;
-    final route = DialogRoute<T>(context: context, builder: builder);
+    final route = DialogRoute<T>(
+      barrierDismissible: false,
+      context: context,
+      builder: builder,
+    );
     void dismissStaleDialog() {
       if (!session.isCurrent(scope) && route.isActive) {
         route.navigator?.removeRoute(route);
@@ -787,87 +599,5 @@ class DataSettingsPage extends StatelessWidget with SettingsUIHelpers {
     } finally {
       session.removeListener(dismissStaleDialog);
     }
-  }
-}
-
-class _BaseSenkaInputDialog extends StatefulWidget {
-  const _BaseSenkaInputDialog({required this.l10n, required this.initialValue});
-
-  final AppLocalizations l10n;
-  final double initialValue;
-
-  @override
-  State<_BaseSenkaInputDialog> createState() => _BaseSenkaInputDialogState();
-}
-
-class _BaseSenkaInputDialogState extends State<_BaseSenkaInputDialog> {
-  late final TextEditingController _input;
-  bool _invalid = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _input = TextEditingController(
-      text: widget.initialValue.toStringAsFixed(2),
-    );
-  }
-
-  @override
-  void dispose() {
-    _input.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AdaptiveInputDialog(
-    dialogKey: const Key('settings-base-senka-dialog'),
-    title: Text(widget.l10n.baseSenkaManualDialogTitle),
-    content: TextField(
-      key: const Key('settings-base-senka-input'),
-      controller: _input,
-      autofocus: true,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: <TextInputFormatter>[
-        TextInputFormatter.withFunction((oldValue, newValue) {
-          return RegExp(r'^\d*(?:\.\d{0,2})?$').hasMatch(newValue.text)
-              ? newValue
-              : oldValue;
-        }),
-      ],
-      decoration: InputDecoration(
-        labelText: widget.l10n.baseSenkaManualInputLabel,
-        error: _invalid
-            ? Text(
-                widget.l10n.baseSenkaManualInvalid,
-                key: const Key('settings-base-senka-error'),
-              )
-            : null,
-      ),
-      onChanged: (_) {
-        if (_invalid) setState(() => _invalid = false);
-      },
-    ),
-    actions: <Widget>[
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: Text(widget.l10n.cancel),
-      ),
-      TextButton(
-        key: const Key('settings-base-senka-save'),
-        onPressed: _submit,
-        child: Text(widget.l10n.confirm),
-      ),
-    ],
-  );
-
-  void _submit() {
-    final raw = _input.text.trim();
-    final parsed = double.tryParse(raw);
-    final valid = RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(raw);
-    if (!valid || parsed == null || !parsed.isFinite) {
-      setState(() => _invalid = true);
-      return;
-    }
-    Navigator.pop(context, parsed);
   }
 }

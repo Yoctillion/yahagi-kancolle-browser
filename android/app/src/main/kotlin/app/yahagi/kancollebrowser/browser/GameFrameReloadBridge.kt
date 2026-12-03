@@ -31,6 +31,7 @@ internal interface GameFrameReloadBridgePort {
 
 internal interface PreparedGameFrameReloadBridgePort : GameFrameReloadBridgePort {
     fun gamePagePresence(): GameModPagePresence
+    fun clearMemoryCache()
     fun reloadPrepared(beforeDispatch: () -> Unit, onComplete: (String, Boolean) -> Unit)
 }
 
@@ -208,6 +209,7 @@ internal class AndroidGameFrameReloadBridge(
     private val activity: Activity,
     private val originPolicy: CaptureOriginPolicy = CaptureOriginPolicy(),
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
+    private val onFrameReloadDispatch: (WebView) -> Unit = {},
     private val onShortcutComplete: (String) -> Unit = {},
 ) : PreparedGameFrameReloadBridgePort {
     private companion object {
@@ -230,6 +232,7 @@ internal class AndroidGameFrameReloadBridge(
     private var mainDocumentId: String? = null
     private var mainFrameProxy: JavaScriptReplyProxy? = null
     private var beforeReloadDispatch: (() -> Unit)? = null
+    private var canReloadDispatch: (() -> Boolean)? = null
     private var reloadPosted = false
 
     override fun gamePagePresence(): GameModPagePresence {
@@ -300,7 +303,22 @@ internal class AndroidGameFrameReloadBridge(
     override fun reload(onComplete: (String) -> Unit) =
         reloadPrepared({}) { result, _ -> onComplete(result) }
 
-    override fun reloadPrepared(beforeDispatch: () -> Unit, onComplete: (String, Boolean) -> Unit) {
+    override fun clearMemoryCache() {
+        attachedWebView?.clearCache(false)
+    }
+
+    override fun reloadPrepared(beforeDispatch: () -> Unit, onComplete: (String, Boolean) -> Unit) =
+        reloadWhen({ true }, beforeDispatch, onComplete)
+
+    fun reloadWhen(
+        canDispatch: () -> Boolean,
+        beforeDispatch: () -> Unit = {},
+        onComplete: (String, Boolean) -> Unit,
+    ) {
+        if (!canDispatch()) {
+            onComplete("blocked", false)
+            return
+        }
         if (!isSupported()) {
             onComplete("unsupported", false)
             return
@@ -322,6 +340,7 @@ internal class AndroidGameFrameReloadBridge(
         }
 
         beforeReloadDispatch = beforeDispatch
+        canReloadDispatch = canDispatch
         reloadPosted = false
         lateinit var requestId: String
         requestId = coordinator.start { result ->
@@ -330,6 +349,7 @@ internal class AndroidGameFrameReloadBridge(
             activeRequestId = null
             reloadDelivered = false
             beforeReloadDispatch = null
+            canReloadDispatch = null
             reloadPosted = false
             Log.i(TAG, "request=$requestId result=$result")
             onComplete(result, posted)
@@ -411,11 +431,16 @@ internal class AndroidGameFrameReloadBridge(
                 if (requestId.isNotEmpty() && requestId == activeRequestId &&
                     payload.optBoolean("available", false) && !reloadDelivered
                 ) {
+                    if (canReloadDispatch?.invoke() == false) {
+                        coordinator.cancel("blocked")
+                        return
+                    }
                     reloadDelivered = true
                     armTimeout("blocked", RELOAD_TIMEOUT_MILLIS)
                     try {
                         beforeReloadDispatch?.invoke()
                         beforeReloadDispatch = null
+                        onFrameReloadDispatch(webView)
                         replyProxy.postMessage(JSONObject()
                             .put("kind", "reload")
                             .put("requestId", requestId)

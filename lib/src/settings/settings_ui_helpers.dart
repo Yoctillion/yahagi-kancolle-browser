@@ -17,18 +17,20 @@ class SettingsControlRow extends StatelessWidget {
     required this.label,
     required this.controlBuilder,
     this.hasControl = true,
+    this.minInlineWidth = 280,
   });
 
   final Widget label;
   final Widget Function(bool stacked) controlBuilder;
   final bool hasControl;
+  final double minInlineWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       if (!hasControl) return label;
       final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-      final stacked = constraints.maxWidth / textScale < 280;
+      final stacked = constraints.maxWidth / textScale < minInlineWidth;
       if (stacked) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -55,19 +57,30 @@ class SettingsControlRow extends StatelessWidget {
 }
 
 mixin SettingsUIHelpers {
-  Widget buildSectionTitle(String title) {
+  Widget buildSectionTitle(String title, {Widget? indicator}) {
     return Builder(
-      builder: (BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12, left: 4),
-        child: Text(
+      builder: (BuildContext context) {
+        final label = Text(
           title,
           style: TextStyle(
             color: appColor(context, Color(0xffd4a85f)),
             fontWeight: FontWeight.w700,
             fontSize: 14,
           ),
-        ),
-      ),
+        );
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12, left: 4),
+          child: indicator == null
+              ? label
+              : Row(
+                  children: [
+                    Flexible(child: label),
+                    const SizedBox(width: 6),
+                    indicator,
+                  ],
+                ),
+        );
+      },
     );
   }
 

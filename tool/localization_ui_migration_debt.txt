@@ -4,11 +4,9 @@
 # or app labels localized by the reviewed dictionaries at their display boundary.
 # Remove entries when the source literal is removed; never add new UI debt here.
 # Retroactive inventory of existing loading/watchdog source literals (2026-10-17).
-# All eight already use runtime_message_text.dart at their display boundary.
+# These messages use runtime_message_text.dart at their display boundary.
 "lib/src/game_webview.dart|游戏本体加载超时，请重新加载。"
 "lib/src/game_webview.dart|游戏页面加载超时，请重新加载或检查网络。"
-"lib/src/game_webview.dart|游戏页面加载失败 [HTTP $code]，请重新加载或检查网络。"
-"lib/src/game_webview.dart|游戏页面加载失败 [${error.errorCode}]，请重新加载或检查网络。"
 "lib/src/game_webview.dart|正在等待游戏本体..."
 "lib/src/native_activity_game_surface.dart|游戏页面加载超时，请重试。"
 "lib/src/native_activity_game_surface.dart|游戏本体加载超时，请重试。"
@@ -17,9 +15,6 @@
 "lib/main.dart|FCD 本地数据降级: $error"
 "lib/main.dart|任务资料目录不可用，改用内置数据: $error"
 "lib/main.dart|改修资料目录不可用，改用内置数据: $error"
-"lib/src/audio/game_audio_controller.dart|后台声音设置失败：$error"
-"lib/src/audio/game_audio_controller.dart|当前设备无法控制游戏声音：$error"
-"lib/src/audio/game_audio_controller.dart|游戏声音切换失败：$error"
 "lib/src/battle/battle_controller.dart|基地空袭"
 "lib/src/battle/battle_controller.dart|夜战"
 "lib/src/battle/battle_controller.dart|战斗受损震动提醒失败: $error"
@@ -712,10 +707,6 @@
 "lib/src/logbook/logbook_page.dart|旧版记录"
 "lib/src/expedition/expedition_evaluator.dart|舰队构成：${formatExpeditionComposition(variants)}"
 "lib/src/browser/game_local_home.dart|\n<!doctype html>\n<html lang=\"zh-CN\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<style>\nhtml,body{height:100%;margin:0;background:#102431;color:#c7d5dc;font-family:sans-serif}\nbody{display:flex;align-items:center;justify-content:center}\nmain{text-align:center;padding:28px}h2{color:#d4a85f}p{color:#8299a5;line-height:1.6}\nbutton{border:1px solid #5d786f;border-radius:8px;background:#183631;color:#80c8bd;padding:10px 14px}\n</style>\n<main>\n  <h2>游戏 WebView 测试首页</h2>\n  <p>这里不会连接真实账号，<br>使用上方“DMM 登录测试”主动进入真实网页。</p>\n  <button onclick=\"YahagiBridge.postMessage(JSON.stringify({\n    kind:'kcsapi-response',\n    path:'/kcsapi/api_port/port',\n    body:'svdata={&quot;api_result&quot;:1}',\n    source:'manual',\n    capturedAt:new Date().toISOString()\n  }))\">发送模拟舰队数据</button>\n</main>\n</html>\n"
-"lib/src/game_webview.dart|游戏页面启动失败：$error"
-"lib/src/game_webview.dart|游戏页面准备失败：$error"
-"lib/src/game_webview.dart|抓包模式更新失败：$error"
-"lib/src/game_webview.dart|网络重试失败：$error"
 "lib/src/improvement/improvement_planner_view.dart|每次"
 "lib/src/improvement/improvement_planner_view.dart|每次"
 "lib/src/improvement/improvement_raw_bundle.dart|改修消耗的星级范围必须同时指定起点和终点"
@@ -777,6 +768,29 @@
 "lib/src/settings/screen_settings_page.dart|选择功能区显示在左侧或右侧，竖屏保持上下布局。"
 "lib/src/toolbox/exp_calc/exp_calc_page.dart|$battles 次"
 "lib/src/toolbox/exp_calc/exp_calc_page.dart|${item.map} (基准 ${item.baseExp})"
+
+# Existing battle and sortie labels verified against pre-sync commit 210ca0a0.
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|主炮·鱼雷·电探 CI"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|双鱼雷·水雷见张员 CI"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|海空立体攻击"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|瑞云立体攻击"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|空母夜袭 CI"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|鱼雷·电探·见张员 CI"
+"lib/src/battle/prediction/poi/poi_battle_rules.dart|鱼雷·运输桶·水雷见张员 CI"
+"lib/src/logbook/battle_detail_page.dart|Queen Elizabeth级特殊攻击"
+"lib/src/logbook/battle_detail_page.dart|Richelieu级特殊攻击"
+"lib/src/logbook/battle_detail_page.dart|一齐射击（长门）"
+"lib/src/logbook/battle_detail_page.dart|一齐射击（陆奥）"
+"lib/src/logbook/battle_detail_page.dart|僚舰夜战突击"
+"lib/src/logbook/battle_detail_page.dart|四式陆战特殊攻击"
+"lib/src/logbook/battle_detail_page.dart|大和三舰特殊攻击"
+"lib/src/logbook/battle_detail_page.dart|大和两舰特殊攻击"
+"lib/src/logbook/battle_detail_page.dart|潜水舰特殊攻击（2·3号舰）"
+"lib/src/logbook/battle_detail_page.dart|潜水舰特殊攻击（2·4号舰）"
+"lib/src/logbook/battle_detail_page.dart|潜水舰特殊攻击（3·4号舰）"
+"lib/src/logbook/battle_detail_page.dart|激光攻击"
+"lib/src/sortie_experience/sortie_experience_resource_view.dart|桶"
+
 # iOS port (ios/base layer only; not upstream).
 "lib/src/capture/raw_data_server_controller.dart|保存 api_start2 原始数据失败: $e"
 "lib/src/capture/raw_data_server_controller.dart|保存 api_start2 失败: $e"
