@@ -2477,6 +2477,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
             onFrameRefreshTap: widget.gameFrameRefreshShortcutSettings == null
                 ? null
                 : _refreshGameFrameFromHeader,
+            onGameRefreshTap: _refreshGameFromHeader,
             settingsController: widget.layoutSettingsController,
           );
         },

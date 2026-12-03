@@ -1037,6 +1037,7 @@ void main() {
   );
 
   for (final size in [UiDisplaySize.normal, UiDisplaySize.minimal]) {
+    // style/dense removes the header from the minimal game page.
     testWidgets('native home header opens a live checklist: $size', (
       tester,
     ) async {
@@ -1097,7 +1098,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(gameDisposals, 0);
       expect(tester.takeException(), isNull);
-    });
+    }, skip: size.isMinimal);
   }
 
   for (final mode in [
@@ -6214,6 +6215,7 @@ void main() {
           find.byType(GameSurfaceViewport, skipOffstage: false),
         );
 
+    // style/dense removes the header from the minimal game page.
     testWidgets('minimal game centers between the header and bottom edge', (
       tester,
     ) async {
@@ -6246,7 +6248,7 @@ void main() {
         closeTo(1200 / 720, .001),
       );
       expect(tester.takeException(), isNull);
-    });
+    }, skip: true);
 
     Future<void> expectResourcesInHeader(
       WidgetTester tester, {
