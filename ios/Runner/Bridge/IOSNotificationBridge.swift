@@ -5,6 +5,7 @@ import UserNotifications
 /// Handles local notification requests on iOS using UserNotifications.framework.
 final class IOSNotificationBridge: NSObject, UNUserNotificationCenterDelegate {
   private static let appliedAlarmsKey = "IOSNotificationBridge.appliedAlarms"
+  private static let appliedMemberKey = "IOSNotificationBridge.appliedMemberId"
 
   private let center = UNUserNotificationCenter.current()
   private let defaults = UserDefaults.standard
@@ -81,6 +82,22 @@ final class IOSNotificationBridge: NSObject, UNUserNotificationCenterDelegate {
     let memberId = (snapshot["memberId"] as? NSNumber)?.int64Value ?? 0
     let sessionId = snapshot["sessionId"] as? String ?? ""
 
+    // 启动快照还没有游戏状态，闹钟列表是空的。同一账号（或账号未知）时保留上次排好的闹钟，
+    // 不当作「全部撤掉」处理，条件与 Android AppNotificationManager.applySnapshot 一致。
+    let previousMemberId =
+      (defaults.object(forKey: Self.appliedMemberKey) as? NSNumber)?.int64Value ?? 0
+    if snapshot["awaitingInitialGameState"] as? Bool == true && !enabled &&
+      (memberId == 0 || memberId == previousMemberId) {
+      let payload: [String: Any] = [
+        "scheduledExact": 0,
+        "scheduledInexact": 0,
+        "canceled": 0,
+        "failures": [String]()
+      ]
+      result(payload)
+      return
+    }
+
     let alarms = (snapshot["alarms"] as? [[String: Any]] ?? []).compactMap(Self.alarm(from:))
     var nextSignatures: [String: String] = [:]
     for alarm in alarms {
@@ -151,6 +168,7 @@ final class IOSNotificationBridge: NSObject, UNUserNotificationCenterDelegate {
       var applied = nextSignatures
       for key in failedAlarmKeys { applied.removeValue(forKey: key) }
       self.defaults.set(applied, forKey: Self.appliedAlarmsKey)
+      self.defaults.set(NSNumber(value: memberId), forKey: Self.appliedMemberKey)
       let payload: [String: Any] = [
         "scheduledExact": scheduledExact,
         "scheduledInexact": 0,
