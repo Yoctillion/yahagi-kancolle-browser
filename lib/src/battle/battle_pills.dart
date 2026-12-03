@@ -1,8 +1,8 @@
 import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
-import '../layout/flat_list_row.dart';
 import '../layout/flat_style.dart';
+import 'battle_node_icon.dart';
 import 'battle_ui_text.dart';
 import 'battle_detail_strings.dart';
 
@@ -26,6 +26,7 @@ class AdaptiveBattleHeader extends StatelessWidget {
     required this.enemyStyle,
     this.enemyNameIsFallback = false,
     this.nodeFontSize = 16,
+    this.nodeIcon,
   });
 
   final String nodeLabel;
@@ -33,6 +34,7 @@ class AdaptiveBattleHeader extends StatelessWidget {
   final TextStyle enemyStyle;
   final bool enemyNameIsFallback;
   final double nodeFontSize;
+  final Widget? nodeIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -44,21 +46,32 @@ class AdaptiveBattleHeader extends StatelessWidget {
     final enemyTitle = enemyNameIsFallback
         ? BattleUiText(enemyName, style: appTextStyle(context, enemyStyle))
         : Text(enemyName, style: appTextStyle(context, enemyStyle));
+    final node = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (nodeIcon case final icon?) ...<Widget>[
+          icon,
+          const SizedBox(width: 4),
+        ],
+        Flexible(
+          child: BattleUiText(
+            nodeLabel,
+            style: appTextStyle(context, nodeStyle),
+          ),
+        ),
+      ],
+    );
     if (Localizations.localeOf(context).languageCode == 'en') {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BattleUiText(nodeLabel, style: appTextStyle(context, nodeStyle)),
-          const SizedBox(height: 3),
-          enemyTitle,
-        ],
+        children: [node, const SizedBox(height: 3), enemyTitle],
       );
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        BattleUiText(nodeLabel, style: appTextStyle(context, nodeStyle)),
+        node,
         const SizedBox(width: 6),
         Expanded(child: enemyTitle),
       ],
@@ -76,17 +89,16 @@ const TextSpan flatSegmentSeparator = TextSpan(
 );
 
 /// Flat-style replacement for the status pill row: plain text with only the
-/// air state colored. Drops and rewards live in [BattleDropLine].
+/// air state colored. The node icon carries the node type. Drops and rewards
+/// live in [BattleDropLine].
 class BattleTagLine extends StatelessWidget {
   const BattleTagLine({
     super.key = const Key('battle-tag-line'),
     required this.battle,
-    required this.nodeLabel,
     this.metaLabels = const <String>[],
   });
 
   final LiveBattle battle;
-  final String nodeLabel;
   final List<String> metaLabels;
 
   @override
@@ -96,11 +108,6 @@ class BattleTagLine extends StatelessWidget {
         lookupAppLocalizations(const Locale('zh'));
     final strings = BattleDetailStrings.of(context);
     final segments = <(String, Color)>[
-      for (final label in battle.context.nodeTypeLabels)
-        // Whole-word match so a node named "B" does not hide "Boss 战".
-        if (!nodeLabel.contains(label) &&
-            !label.split(' ').contains(nodeLabel.trim()))
-          (strings.localize(label), flatMutedColor),
       if (battle.airSuperiority != null)
         (
           l10n.airStateLabel(strings.localize(battle.airSuperiority!)),
@@ -247,8 +254,8 @@ List<Widget> navigationHeaderPills(
     },
 ];
 
-/// Flat-style navigation header: the node name and the navigation pill
-/// contents as one run of text.
+/// Flat-style navigation header: the node icon, then the node name and the
+/// navigation pill contents as one run of text, what the node gave or is first.
 class FlatNavigationHeader extends StatelessWidget {
   const FlatNavigationHeader({
     super.key,
@@ -318,37 +325,54 @@ class FlatNavigationHeader extends StatelessWidget {
         ),
       ],
     };
-    return FlatIconLine(
-      icon: Icons.explore_outlined,
-      color: const Color(0xff70c7bc),
-      child: Text.rich(
-        key: const Key('battle-navigation-tag-line'),
-        appTextSpan(
-          context,
-          TextSpan(
-            style: const TextStyle(
-              fontSize: flatSmallFontSize,
-              fontWeight: FontWeight.w600,
-            ),
-            children: <InlineSpan>[
+    final segments = navigationHeaderSegments(
+      battle,
+      showLastFormationHint: showLastFormationHint,
+    );
+    bool isOutcome(NavigationHeaderSegment segment) =>
+        segment is ResourceChangesHeaderSegment ||
+        segment is RewardItemsHeaderSegment ||
+        segment is NodeTypeHeaderSegment;
+    return Row(
+      children: <Widget>[
+        BattleNodeIcon(nodeContext: battle.context),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text.rich(
+            key: const Key('battle-navigation-tag-line'),
+            appTextSpan(
+              context,
               TextSpan(
-                text: strings.localize(battle.context.forecastNodeLabel),
                 style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: flatRowFontSize,
-                  fontWeight: FontWeight.w700,
+                  fontSize: flatSmallFontSize,
+                  fontWeight: FontWeight.w600,
                 ),
+                children: <InlineSpan>[
+                  TextSpan(
+                    text: strings.localize(battle.context.forecastNodeLabel),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: flatRowFontSize,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  for (final segment in segments.where(isOutcome)) ...[
+                    flatSegmentSeparator,
+                    ...spansOf(segment),
+                  ],
+                  for (final segment in segments)
+                    if (!isOutcome(segment)) ...[
+                      flatSegmentSeparator,
+                      ...spansOf(segment),
+                    ],
+                ],
               ),
-              for (final segment in navigationHeaderSegments(
-                battle,
-                showLastFormationHint: showLastFormationHint,
-              )) ...[flatSegmentSeparator, ...spansOf(segment)],
-            ],
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
+      ],
     );
   }
 }
