@@ -9,6 +9,147 @@ class AppLocalizationsKo extends AppLocalizations {
   AppLocalizationsKo([String locale = 'ko']) : super(locale);
 
   @override
+  String get gameStartupCheckTitle => '시작 상태 확인';
+
+  @override
+  String get gameStartupCheckDescription => '시작 단계, 진행률, 연결 상태를 표시합니다.';
+
+  @override
+  String get gameStartupCheckSaveFailed =>
+      '시작 상태 확인 설정을 저장하지 못했습니다. 다시 시도해 주세요.';
+
+  @override
+  String get gameStartupLoadingResources => '게임 리소스 불러오는 중';
+
+  @override
+  String gameStartupResourceRequests(int count) {
+    return '요청 $count건';
+  }
+
+  @override
+  String get gameStartupPreparingStep => '연결 준비';
+
+  @override
+  String get gameStartupPageStep => '접속 페이지';
+
+  @override
+  String get gameStartupGameStep => '게임 시작';
+
+  @override
+  String get gameStartupPreparing => '연결을 준비하는 중';
+
+  @override
+  String get gameStartupPage => '접속 페이지를 불러오는 중';
+
+  @override
+  String get gameStartupLoadingGame => '게임을 시작하는 중';
+
+  @override
+  String get gameStartupStalled => '20초 동안 진행이 없습니다. 계속 기다리거나 다시 불러올 수 있습니다.';
+
+  @override
+  String get gameStartupConnectionDetails => '연결 세부 정보';
+
+  @override
+  String get gameStartupStageLabel => '실패 단계';
+
+  @override
+  String get gameStartupHostLabel => '호스트';
+
+  @override
+  String get gameStartupCodeLabel => '오류 코드';
+
+  @override
+  String get gameStartupCopyDetails => '오류 세부 정보 복사';
+
+  @override
+  String get gameStartupDetailsCopied => '오류 세부 정보를 복사했습니다';
+
+  @override
+  String get gameStartupCopyFailed => '복사하지 못했습니다. 다시 시도해 주세요.';
+
+  @override
+  String get gameStartupLocalHttpProxyUnavailable => '로컬 HTTP 프록시에 연결할 수 없습니다';
+
+  @override
+  String get gameStartupLocalHttpProxyHelp =>
+      '로컬 프록시의 실행 상태와 주소, 포트를 확인한 뒤 다시 시도해 주세요.';
+
+  @override
+  String get gameStartupPageNetworkError => '게임 접속 페이지를 불러올 수 없습니다';
+
+  @override
+  String get gameStartupPageAccessDenied => '게임 접속 페이지가 접근을 거부했습니다';
+
+  @override
+  String get gameStartupPageServerError => '게임 접속 서버가 일시적으로 응답할 수 없습니다';
+
+  @override
+  String get gameStartupPageTimedOut =>
+      '게임 페이지를 불러오는 중 시간이 초과되었습니다. 다시 시도해 주세요.';
+
+  @override
+  String get gameStartupGadgetError => '현재 게임 시작 스크립트를 불러올 수 없습니다';
+
+  @override
+  String gameWebViewStartupFailed(String errorType) {
+    return '게임 페이지 시작 실패: $errorType';
+  }
+
+  @override
+  String gameWebViewPageLoadFailed(String code) {
+    return '게임 페이지 로드 실패 [$code]. 새로고침하거나 네트워크를 확인하세요.';
+  }
+
+  @override
+  String gameWebViewPagePreparationFailed(String errorType) {
+    return '게임 페이지 준비 실패: $errorType';
+  }
+
+  @override
+  String gameWebViewCaptureModeUpdateFailed(String errorType) {
+    return '캡처 모드 업데이트 실패: $errorType';
+  }
+
+  @override
+  String gameWebViewNetworkRetryFailed(String errorType) {
+    return '네트워크 재시도 실패: $errorType';
+  }
+
+  @override
+  String get debuffReminderTitle => '장갑 파쇄 알림';
+
+  @override
+  String get debuffReminderSourcePort => '모항';
+
+  @override
+  String get debuffReminderSourceBattleResult => '전투 결과';
+
+  @override
+  String get debuffReminderSourceAirDefense => '기지 방공';
+
+  @override
+  String debuffReminderMessage(String source) {
+    return '$source: 기믹 또는 약화 알림이 감지되었습니다.';
+  }
+
+  @override
+  String get debuffReminderSectionTitle => '게임 내 알림';
+
+  @override
+  String get debuffReminderSettingTitle => '장갑 파쇄 알림';
+
+  @override
+  String get debuffReminderSettingSubtitle =>
+      '두 방식 모두 진동하며, 기믹 해제 또는 약화 신호 감지 시 알립니다.';
+
+  @override
+  String get debuffReminderStyleDialog => '확인 대화상자(기본)';
+
+  @override
+  String get debuffReminderStyleTopNotice => '상단 알림';
+
+  @override
   String get cameraAvoidanceTitle => '카메라 회피';
 
   @override
@@ -22,7 +163,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get operationProtectionTitle => '오조작 방지';
 
   @override
-  String get confirmBeforeExitTitle => '실수로 종료 방지';
+  String get confirmBeforeExitTitle => '종료 전 확인';
 
   @override
   String get confirmBeforeExitDescription =>
@@ -168,8 +309,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get telemetryAnonymousStatsTitle => '익명 기기 및 사용 통계';
 
   @override
+  String get telemetrySaveFailed =>
+      '설정을 저장하지 못해 통계를 중지했습니다. 앱을 다시 시작하면 이전 설정으로 돌아갈 수 있습니다. 저장을 다시 시도해 주세요.';
+
+  @override
+  String get telemetryRetrySave => '통계 설정 저장 다시 시도';
+
+  @override
   String get telemetryAnonymousStatsDesc =>
-      '개발자가 앱을 지속적으로 개선할 수 있도록 익명 통계를 보냅니다. 계정 및 개인 정보는 포함하지 않습니다.';
+      '앱 개선을 위해 기기 정보와 렌더링 모드가 포함된 익명 통계를 보냅니다. 계정 및 개인 정보는 포함하지 않습니다.';
 
   @override
   String get diagnosticPrivacyTitle => '개인 정보 보호 진단';
@@ -351,6 +499,24 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get themeClearSkyBlue => '스카이 블루';
+
+  @override
+  String get uiFontSizeTitle => '화면 글자 크기';
+
+  @override
+  String get uiFontSizeDescription => '기본값은 시스템 설정을 따릅니다.';
+
+  @override
+  String get uiFontSizeSystem => '기본값 (시스템 설정 따름)';
+
+  @override
+  String get uiFontSizeSmall => '작게';
+
+  @override
+  String get uiFontSizeMedium => '보통';
+
+  @override
+  String get uiFontSizeLarge => '크게';
 
   @override
   String get uiDisplaySizeTitle => 'UI 크기';
@@ -569,6 +735,40 @@ class AppLocalizationsKo extends AppLocalizations {
   String get fleetBrief => '함대 요약';
 
   @override
+  String get fleetTransportPoints => '일반(전차) 수송량';
+
+  @override
+  String get fleetTransportOrdinary => '일반 수송';
+
+  @override
+  String get fleetTransportTank => '전차 수송';
+
+  @override
+  String fleetTransportPairedValues(int normal, int tank) {
+    return '$normal ($tank)';
+  }
+
+  @override
+  String get fleetCombinedTransportPoints => '연합 수송량';
+
+  @override
+  String get fleetShowTransportDetails => '수송량 상세 보기';
+
+  @override
+  String get fleetTransportContribution => '함대 기본 TP';
+
+  @override
+  String get fleetTransportTotal => '합계';
+
+  @override
+  String get fleetTransportKinuBonus => '키누 개2의 기본 수송 보너스';
+
+  @override
+  String fleetTransportRankValues(int s, int a) {
+    return 'S: $s (A: $a)';
+  }
+
+  @override
   String get expeditionBrief => '원정 요약';
 
   @override
@@ -603,6 +803,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get preSortieCheck => '출격 전 점검';
+
+  @override
+  String get sortieExperience => '출격 경험치';
 
   @override
   String get sortieCheckShipsMode => '칸무스';
@@ -644,7 +847,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get questDesc => '임무 설명';
 
   @override
-  String get baseReward => '기본 보상';
+  String get questRewards => '임무 보상';
 
   @override
   String get accepted => '수락함';
@@ -699,10 +902,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get aboutApp => 'ヤハギ 정보';
 
   @override
-  String get aboutSubtitle => '학습용 버전 1.0.2 · 면책 조항 · 업데이트 확인';
-
-  @override
-  String get version => '학습용 버전 1.0.2';
+  String editionVersion(String number) {
+    return '학습용 버전 $number';
+  }
 
   @override
   String get disclaimerTitle => '면책 조항 (DISCLAIMER)';
@@ -730,6 +932,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get openSourceLicense => '오픈 소스 라이선스: MIT License';
+
+  @override
+  String get harmonyOsSansNotice =>
+      '이 앱은 HarmonyOS Sans 글꼴을 사용합니다. © 2021 Huawei Device Co., Ltd.';
 
   @override
   String get newVersionFound => '🚀 새 버전이 있습니다!';
@@ -793,7 +999,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get advanceWarningSmartDescription =>
-      '모든 대파함의 남은 응급수리 장비가 확인되면 상단 알림, 그 외에는 확인창 표시.';
+      '모든 대파함에서 사용 가능한 응급수리 장비가 확인되면 상단 알림을 표시합니다. 그 외에는 확인창을 엽니다.';
 
   @override
   String get advanceWarningAlwaysConfirmDescription => '대파 감지 시 확인창을 표시합니다.';
@@ -832,14 +1038,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get postBattleDamageControlEquippedBody =>
-      '전투 결과 확인 후 대파된 칸무스가 있습니다. 함선과 남은 응급수리 장비를 확인해 주세요.';
+      '전투 종료 시점에 대파 상태인 칸무스가 있습니다. 함선과 남은 응급수리 장비를 확인해 주세요.';
 
   @override
   String get postBattleDamageControlDangerBody =>
-      '전투 결과 확인 후 대파된 칸무스가 있습니다! 진격을 멈추고 다음 전투에 들어가기 전에 게임 내 상태를 확인해 주세요.';
+      '전투 종료 시점에 대파 상태인 칸무스가 있습니다! 진격을 멈추고 게임 내 상태를 확인해 주세요. 다음 전투에 진입하지 않도록 주의하세요.';
 
   @override
-  String get advanceWarningDamageControlActive => '응급수리 장비 유효';
+  String get advanceWarningDamageControlActive => '대파함에 응급수리 장비 장착됨';
 
   @override
   String get advanceWarningReloadGame => '게임 새로고침';
@@ -1373,7 +1579,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postBattleWarningTitle => '대파 안전 경고';
 
   @override
-  String get advanceWarningMissingHeadline => '응급수리 장비를 장착하지 않은 대파된 칸무스가 있습니다!';
+  String get advanceWarningMissingHeadline =>
+      '대파된 칸무스 중 응급수리 장비를 장착하지 않은 함선이 있습니다!';
 
   @override
   String get advanceWarningUnknownHeadline =>
@@ -1450,12 +1657,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String preSortieMainEquipmentWarning(String fleetName, String shipNames) {
-    return '$fleetName 장비 부족 (일반 슬롯): $shipNames';
+    return '$fleetName · 일반 장비 슬롯이 비어 있는 함선: $shipNames';
   }
 
   @override
   String preSortieExtraEquipmentWarning(String fleetName, String shipNames) {
-    return '$fleetName 장비 부족 (보강증설 슬롯): $shipNames';
+    return '$fleetName · 보강증설 슬롯이 비어 있는 함선: $shipNames';
   }
 
   @override
@@ -1503,7 +1710,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String startupUpdateMessage(String version) {
-    return 'ヤハギ $version이(가) 출시되었습니다.';
+    return 'ヤハギ $version 버전이 출시되었습니다.';
   }
 
   @override
@@ -1818,7 +2025,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get nativeGameSurfaceSwitchRenderingModeHint =>
-      '현재 기기는 이 모드와 호환되지 않습니다. 왼쪽 메뉴를 스크롤하여 [설정 - 화면 및 소리]에서 렌더링 모드를 전환해 주세요.';
+      '현재 기기는 이 모드와 호환되지 않습니다. 왼쪽 메뉴를 스크롤하여 [설정 - 게임 실행]에서 렌더링 모드를 전환해 주세요.';
 
   @override
   String nativeGameSurfacePageInitializationFailed(
@@ -1877,25 +2084,25 @@ class AppLocalizationsKo extends AppLocalizations {
   String get sortUnlockAction => '현재 정렬 고정 해제';
 
   @override
-  String get settingsTabScreen => '화면 및 소리';
+  String get settingsTabScreen => '외관 및 배치';
 
   @override
   String get settingsTabSound => '소리';
 
   @override
-  String get settingsTabBattle => '전투';
+  String get settingsTabBattle => '출격 및 전투';
 
   @override
-  String get settingsTabNotification => '알림';
+  String get settingsTabNotification => '알림 및 리마인더';
 
   @override
-  String get settingsTabNetwork => '네트워크';
+  String get settingsTabNetwork => '네트워크 및 연결';
 
   @override
-  String get settingsTabData => '데이터';
+  String get settingsTabData => '데이터 관리';
 
   @override
-  String get settingsTabAboutSupport => '앱 정보';
+  String get settingsTabAboutSupport => '정보 및 지원';
 
   @override
   String get notificationSectionSystem => '시스템 알림 상태';
@@ -2012,14 +2219,14 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get battleStatusEffectsEnabledDesc =>
-      '손상 점멸, 손상 진동, 사기 반짝임을 함께 켜거나 끕니다.';
+      '손상 시 깜빡임과 진동, 컨디션 반짝임 효과를 한 번에 켜거나 끕니다.';
 
   @override
   String get battleEffectDisplayScope => '화면 표시 범위';
 
   @override
   String get battleEffectDisplayScopeDesc =>
-      '손상 점멸과 사기 반짝임을 표시할 칸무스 화면을 선택합니다.';
+      '손상 시 깜빡임과 컨디션 반짝임 효과를 어느 화면에 표시할지 선택합니다.';
 
   @override
   String get battleEffectScopePredictionOnly => '전투 예측만';
@@ -2044,7 +2251,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '아군 칸무스가 전투 중 선택한 손상 상태가 되는 순간 진동으로 알립니다.';
 
   @override
-  String get battleMoraleSparkle => '사기 반짝임 효과';
+  String get battleMoraleSparkle => '컨디션 반짝임 효과';
 
   @override
   String get battleMoraleSparkleDesc =>
@@ -2086,6 +2293,26 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get battleLastFormationHintDesc =>
       '출격 지점에 도달하면 전투 예측에 해당 지점에서 이전에 사용한 진형을 표시합니다.';
+
+  @override
+  String get fleetInformationSyncTitle => '함대 정보 동기화';
+
+  @override
+  String get fleetInformationSyncImmediate => '즉시 동기화';
+
+  @override
+  String get fleetInformationSyncSettlement => '전투 결과 수신 시';
+
+  @override
+  String get fleetInformationSyncImmediateDesc =>
+      '전투 데이터를 받으면 함선별 내구도와 응급수리 장비 소모를 반영합니다.';
+
+  @override
+  String get fleetInformationSyncSettlementDesc =>
+      '전투 결과를 받으면 함선별 내구도와 응급수리 장비 소모를 반영합니다.';
+
+  @override
+  String get fleetInformationSyncSaveFailed => '저장하지 못했습니다. 다시 시도해 주세요.';
 
   @override
   String get battleEnemyPreviewPosition => '전투 전 적 함대 예측 위치';
@@ -2439,7 +2666,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get questSortie => '출격';
 
   @override
-  String get questExercise => '연습';
+  String get questExercise => '연습전';
 
   @override
   String get questSupplyRepair => '보급 / 입거';
@@ -2481,6 +2708,24 @@ class AppLocalizationsKo extends AppLocalizations {
   String get completionConditions => '완료 조건';
 
   @override
+  String get questEligibleFleets => '편성 조건을 충족하는 함대:';
+
+  @override
+  String get questNoEligibleFleet => '조건을 충족하는 함대 없음';
+
+  @override
+  String get questEligibleFleetFirst => '제1함대';
+
+  @override
+  String get questEligibleFleetSecond => '제2함대';
+
+  @override
+  String get questEligibleFleetThird => '제3함대';
+
+  @override
+  String get questEligibleFleetFourth => '제4함대';
+
+  @override
   String get questRelations => '임무 관계';
 
   @override
@@ -2497,7 +2742,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get gameResourceCacheDesc =>
-      '리소스는 艦隊これくしょん 공식 서버에서 받습니다. 캐시는 언제든 삭제할 수 있습니다.';
+      '게임 리소스는 함대 컬렉션 공식 서버에서 받습니다. 캐시는 언제든 삭제할 수 있습니다.';
 
   @override
   String get gameResourceCacheNone => '임시 캐시';
@@ -2585,6 +2830,25 @@ class AppLocalizationsKo extends AppLocalizations {
   @override
   String get gameResourceCacheWaitingForWifi =>
       'Wi-Fi 연결 대기 중입니다. 연결되면 자동으로 다운로드를 계속합니다.';
+
+  @override
+  String get gameResourceCachePreloadProxyBlocked =>
+      'Kanxy를 사용하는 동안 사전 다운로드가 일시 중지됩니다. Kanxy VPN을 끄고 Yahagi의 네트워크 설정을 시스템 네트워크로 바꾸면 계속할 수 있습니다.';
+
+  @override
+  String get gameResourceCacheManifestNotReady =>
+      '리소스 목록이 아직 준비되지 않았습니다. 게임에 들어가 목록을 불러온 뒤 다운로드하세요.';
+
+  @override
+  String get gameResourceCacheKanxyClearAndReload => 'Kanxy 캐시 삭제 및 게임 새로고침';
+
+  @override
+  String get gameResourceCacheKanxyReloaded =>
+      'Yahagi의 Kanxy 리소스 캐시를 삭제하고 게임을 새로고침했습니다.';
+
+  @override
+  String get gameResourceCacheKanxyCleared =>
+      'Yahagi의 Kanxy 리소스 캐시를 삭제했습니다. 게임을 직접 새로고침하세요.';
 
   @override
   String get gameResourceCacheClearConfirmTitle => '게임 리소스 캐시를 삭제할까요?';
@@ -3465,8 +3729,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get topNoticeEnabledTitle => '상단 알림';
 
   @override
-  String get topNoticeEnabledSubtitle =>
-      '상단의 「ヤハギ」 오른쪽에 개발, 개수, 출격 전 점검 및 임무 완료 알림을 표시합니다';
+  String get topNoticeEnabledSubtitle => '「ヤハギ」 오른쪽에 게임 알림을 표시합니다';
 
   @override
   String get topNoticeDurationTitle => '알림 표시 시간';
@@ -3483,6 +3746,51 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get topNoticeDuration15s => '15초';
+
+  @override
+  String get topNoticeGroupFleet => '출격 및 원정';
+
+  @override
+  String get topNoticeGroupOperation => '작업 결과';
+
+  @override
+  String get topNoticeGroupOther => '기타 알림';
+
+  @override
+  String get topNoticeKindSortieHeavyDamage => '출격 대파 알림';
+
+  @override
+  String get topNoticeKindSortieSupply => '출격 보급 알림';
+
+  @override
+  String get topNoticeKindExpeditionHeavyDamage => '원정 대파 알림';
+
+  @override
+  String get topNoticeKindExpeditionSupply => '원정 보급 알림';
+
+  @override
+  String get topNoticeKindExpeditionSuccess => '원정 성공 조건 확인';
+
+  @override
+  String get topNoticeKindSortieCapacity => '출격 전 보유 한도 알림';
+
+  @override
+  String get topNoticeKindEquipmentDevelopment => '장비 개발';
+
+  @override
+  String get topNoticeKindEquipmentImprovement => '장비 개수';
+
+  @override
+  String get topNoticeKindModernization => '근대화개수';
+
+  @override
+  String get topNoticeKindMarriage => '결혼';
+
+  @override
+  String get topNoticeKindPracticeExperience => '연습전 경험치';
+
+  @override
+  String get topNoticeKindQuestCompletion => '임무 달성';
 
   @override
   String questCompletionSingleNotice(String title) {
@@ -3574,12 +3882,12 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String noticePracticeExp(int sExp, int aExp) {
-    return '연습 경험치 (약): S 승리 $sExp · A 승리 $aExp';
+    return '예상 연습전 경험치: S 승리 $sExp · A 승리 $aExp';
   }
 
   @override
   String noticePracticeExpCtBonus(int sExp, int aExp, String bonus) {
-    return '연습 경험치 (약): S 승리 $sExp · A 승리 $aExp (연습순양함 +$bonus)';
+    return '예상 연습전 경험치: S 승리 $sExp · A 승리 $aExp (연습순양함 +$bonus)';
   }
 
   @override
@@ -3623,10 +3931,35 @@ class AppLocalizationsKo extends AppLocalizations {
   String get noticeSortieReasonFatigue => '칸무스 피로 (노란 얼굴 / 빨간 얼굴)';
 
   @override
-  String get noticeSortieReasonMainSlot => '일반 장비 슬롯 미장착';
+  String get noticeSortieReasonMainSlot => '비어 있는 일반 장비 슬롯';
 
   @override
   String get noticeSortieReasonExpansionSlot => '보강증설 슬롯 미사용';
+
+  @override
+  String noticeSortieHeavyDamage(String fleets) {
+    return '출격 알림: 제 $fleets 함대에 대파 함선이 있습니다';
+  }
+
+  @override
+  String noticeSortieSupplyWarning(String fleets) {
+    return '출격 알림: 제 $fleets 함대가 미보급 상태입니다';
+  }
+
+  @override
+  String noticeExpeditionHeavyDamage(String fleets) {
+    return '원정 알림: 제 $fleets 함대에 대파 함선이 있습니다';
+  }
+
+  @override
+  String noticeExpeditionPossibleFailure(int fleet, String expedition) {
+    return '제 $fleet 함대의 $expedition번 원정이 실패할 수 있습니다';
+  }
+
+  @override
+  String noticeExpeditionSupplyWarning(String fleets) {
+    return '원정 알림: 제 $fleets 함대가 미보급 상태입니다';
+  }
 
   @override
   String get lockUi => '화면 잠금';
@@ -3778,7 +4111,7 @@ class AppLocalizationsKo extends AppLocalizations {
       '원하는 글꼴을 가져온 뒤 미리 보고 적용하세요. TTF, OTF를 지원하며 최대 32 MB입니다.';
 
   @override
-  String get customFontDefault => '기본 글꼴 (화면 언어에 따름)';
+  String get customFontDefault => '기본 글꼴 (시스템 글자 크기)';
 
   @override
   String get customFontImport => '글꼴 가져오기';
@@ -3854,17 +4187,17 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String summaryFleetMinMorale(int value) {
-    return '최저 피로도 $value';
+    return '최저 컨디션 $value';
   }
 
   @override
   String summaryExpedition(int active, String time) {
-    return '진행 중 $active/3 · 최근 $time';
+    return '원정 중 $active/3 · 다음 귀환까지 $time';
   }
 
   @override
   String summaryRepair(int busy, int total, String time) {
-    return '사용 중 $busy/$total · 최근 $time';
+    return '사용 중 $busy/$total · 다음 수리 완료까지 $time';
   }
 
   @override
@@ -3879,7 +4212,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String summaryQuests(int done, int active) {
-    return '완료 가능 $done · 진행 중 $active';
+    return '달성 $done · 진행 중 $active';
   }
 
   @override
@@ -3933,4 +4266,184 @@ class AppLocalizationsKo extends AppLocalizations {
   String questQueryActive(int count) {
     return '검색 조건 $count개 적용 중';
   }
+
+  @override
+  String get settingsTabRuntime => '게임 실행';
+
+  @override
+  String get settingsGroupAppearance => '기본 외관';
+
+  @override
+  String get settingsGroupScreenAdaptation => '화면 맞춤';
+
+  @override
+  String get settingsGroupLayoutPosition => '배치 및 위치';
+
+  @override
+  String get settingsGroupContentCustomization => '표시 내용 설정';
+
+  @override
+  String get settingsGroupLayoutManagement => '배치 관리';
+
+  @override
+  String get settingsOtherModuleDisplay => '기타 모듈 표시';
+
+  @override
+  String get settingsEditInformationLayout => '정보 패널 배치 편집';
+
+  @override
+  String get settingsEditHdLayout => 'HD 배치 편집';
+
+  @override
+  String get settingsResetMenuOrder => '메뉴 순서 초기화';
+
+  @override
+  String get settingsResetCardOrder => '기능 카드 순서 초기화';
+
+  @override
+  String get settingsGroupPerformanceRendering => '성능 및 화면';
+
+  @override
+  String get settingsGroupSubtitles => '자막';
+
+  @override
+  String get settingsGroupScreenBackground => '화면 및 백그라운드 실행';
+
+  @override
+  String get settingsGroupInformationCapture => '게임 정보 읽기';
+
+  @override
+  String get settingsFrameRefreshConfirm => '프레임 새로고침 전 확인';
+
+  @override
+  String get settingsFrameRefreshConfirmDescription =>
+      '상단에서 게임 프레임을 새로고침하기 전에 확인합니다.';
+
+  @override
+  String get settingsFrameRefreshConfirmSaveFailed =>
+      '프레임 새로고침 확인 설정을 저장하지 못했습니다. 다시 시도하세요.';
+
+  @override
+  String get settingsGroupDebuff => '기믹 및 장갑 파쇄';
+
+  @override
+  String get settingsGroupShipStatusFeedback => '함선 상태 효과';
+
+  @override
+  String get settingsGroupSystemNotifications => '시스템 알림';
+
+  @override
+  String get settingsEnableSystemNotifications => '시스템 알림 사용';
+
+  @override
+  String get settingsSystemNotificationSound => '시스템 알림 소리';
+
+  @override
+  String get settingsSystemNotificationVibration => '시스템 알림 진동';
+
+  @override
+  String get settingsGroupDataUpdates => '자료 업데이트';
+
+  @override
+  String get settingsGroupDataSharingPrivacy => '데이터 공유 및 개인정보';
+
+  @override
+  String get settingsGroupClearLocalData => '로컬 데이터 정리';
+
+  @override
+  String get settingsGroupAccount => '계정 작업';
+
+  @override
+  String get settingsGroupDiagnosticsSupport => '진단 및 지원';
+
+  @override
+  String get settingsStatusEnabled => '켜짐';
+
+  @override
+  String get settingsStatusDisabled => '꺼짐';
+
+  @override
+  String get settingsFleetDisplayStandard => '일반 함대 카드';
+
+  @override
+  String get settingsFleetDisplayHd => 'HD 2열 함대 카드';
+
+  @override
+  String get briefingDisplayTitle => '요약 표시 방식';
+
+  @override
+  String get briefingDisplayDescription =>
+      '접기 방식에서는 여러 모듈을 동시에 펼칠 수 있습니다. 탭 방식에서는 상단 탭을 눌러 모듈을 전환합니다. HD 모드에서는 이 설정이 적용되지 않습니다.';
+
+  @override
+  String get briefingDisplayAccordion => '접기 방식';
+
+  @override
+  String get briefingDisplayTabs => '탭 방식';
+
+  @override
+  String get briefingTabForecast => '예측';
+
+  @override
+  String get briefingTabFleet => '편성';
+
+  @override
+  String get briefingTabLandBase => '기지';
+
+  @override
+  String get briefingTabExpedition => '원정';
+
+  @override
+  String get briefingTabRepair => '입거';
+
+  @override
+  String get briefingTabConstruction => '건조';
+
+  @override
+  String get briefingTabQuests => '임무';
+
+  @override
+  String get briefingTabPreSortie => '점검';
+
+  @override
+  String get questProgressDataTitle => '임무 진행 데이터';
+
+  @override
+  String questProgressDataVersion(String version) {
+    return '데이터 버전: $version';
+  }
+
+  @override
+  String questProgressDataSource(String source) {
+    return '출처: $source';
+  }
+
+  @override
+  String get questProgressBundledSource => 'Poi (내장)';
+
+  @override
+  String get questProgressCheckUpdates => '임무 진행 데이터 업데이트 확인';
+
+  @override
+  String get questProgressChecking => '임무 진행 데이터 확인 중…';
+
+  @override
+  String get questProgressUpToDate => '임무 진행 데이터가 최신 버전입니다.';
+
+  @override
+  String questProgressUpdated(String oldVersion, String newVersion) {
+    return '임무 진행 데이터를 $oldVersion에서 $newVersion(으)로 업데이트했습니다. 변경 사항이 즉시 적용됩니다.';
+  }
+
+  @override
+  String get questProgressNetworkError =>
+      '임무 진행 데이터 출처에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+
+  @override
+  String get questProgressValidationError =>
+      '임무 진행 데이터를 검증할 수 없습니다. 현재 버전을 유지합니다.';
+
+  @override
+  String get questProgressStorageError =>
+      '임무 진행 데이터를 저장할 수 없습니다. 현재 버전을 유지합니다.';
 }

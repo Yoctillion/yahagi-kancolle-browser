@@ -103,6 +103,252 @@ abstract class AppLocalizations {
     Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
   ];
 
+  /// No description provided for @gameStartupCheckTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动检查'**
+  String get gameStartupCheckTitle;
+
+  /// No description provided for @gameStartupCheckDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看启动阶段、进度和连接提示。'**
+  String get gameStartupCheckDescription;
+
+  /// No description provided for @gameStartupCheckSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动检查设置未保存，请重试。'**
+  String get gameStartupCheckSaveFailed;
+
+  /// No description provided for @gameStartupLoadingResources.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载游戏资源'**
+  String get gameStartupLoadingResources;
+
+  /// No description provided for @gameStartupResourceRequests.
+  ///
+  /// In zh, this message translates to:
+  /// **'{count} 个请求'**
+  String gameStartupResourceRequests(int count);
+
+  /// No description provided for @gameStartupPreparingStep.
+  ///
+  /// In zh, this message translates to:
+  /// **'准备连接'**
+  String get gameStartupPreparingStep;
+
+  /// No description provided for @gameStartupPageStep.
+  ///
+  /// In zh, this message translates to:
+  /// **'入口网页'**
+  String get gameStartupPageStep;
+
+  /// No description provided for @gameStartupGameStep.
+  ///
+  /// In zh, this message translates to:
+  /// **'启动游戏'**
+  String get gameStartupGameStep;
+
+  /// No description provided for @gameStartupPreparing.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在准备连接'**
+  String get gameStartupPreparing;
+
+  /// No description provided for @gameStartupPage.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在加载入口网页'**
+  String get gameStartupPage;
+
+  /// No description provided for @gameStartupLoadingGame.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在启动游戏'**
+  String get gameStartupLoadingGame;
+
+  /// No description provided for @gameStartupStalled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已 20 秒没有新进展，可以继续等待或重新加载。'**
+  String get gameStartupStalled;
+
+  /// No description provided for @gameStartupConnectionDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'连接详情'**
+  String get gameStartupConnectionDetails;
+
+  /// No description provided for @gameStartupStageLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'失败位置'**
+  String get gameStartupStageLabel;
+
+  /// No description provided for @gameStartupHostLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'主机'**
+  String get gameStartupHostLabel;
+
+  /// No description provided for @gameStartupCodeLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'错误码'**
+  String get gameStartupCodeLabel;
+
+  /// No description provided for @gameStartupCopyDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制错误详情'**
+  String get gameStartupCopyDetails;
+
+  /// No description provided for @gameStartupDetailsCopied.
+  ///
+  /// In zh, this message translates to:
+  /// **'已复制错误详情'**
+  String get gameStartupDetailsCopied;
+
+  /// No description provided for @gameStartupCopyFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'复制失败，请重试。'**
+  String get gameStartupCopyFailed;
+
+  /// No description provided for @gameStartupLocalHttpProxyUnavailable.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接 http本地代理'**
+  String get gameStartupLocalHttpProxyUnavailable;
+
+  /// No description provided for @gameStartupLocalHttpProxyHelp.
+  ///
+  /// In zh, this message translates to:
+  /// **'请确认本地代理已启动，核对地址和端口后重试。'**
+  String get gameStartupLocalHttpProxyHelp;
+
+  /// No description provided for @gameStartupPageNetworkError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法加载游戏入口网页'**
+  String get gameStartupPageNetworkError;
+
+  /// No description provided for @gameStartupPageAccessDenied.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏入口网页拒绝了访问'**
+  String get gameStartupPageAccessDenied;
+
+  /// No description provided for @gameStartupPageServerError.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏入口服务器暂时无法响应'**
+  String get gameStartupPageServerError;
+
+  /// No description provided for @gameStartupPageTimedOut.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏页面加载超时，请重试。'**
+  String get gameStartupPageTimedOut;
+
+  /// No description provided for @gameStartupGadgetError.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏启动脚本暂时无法加载'**
+  String get gameStartupGadgetError;
+
+  /// No description provided for @gameWebViewStartupFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏页面启动失败：{errorType}'**
+  String gameWebViewStartupFailed(String errorType);
+
+  /// No description provided for @gameWebViewPageLoadFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏页面加载失败 [{code}]，请重新加载或检查网络。'**
+  String gameWebViewPageLoadFailed(String code);
+
+  /// No description provided for @gameWebViewPagePreparationFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏页面准备失败：{errorType}'**
+  String gameWebViewPagePreparationFailed(String errorType);
+
+  /// No description provided for @gameWebViewCaptureModeUpdateFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'抓包模式更新失败：{errorType}'**
+  String gameWebViewCaptureModeUpdateFailed(String errorType);
+
+  /// No description provided for @gameWebViewNetworkRetryFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'网络重试失败：{errorType}'**
+  String gameWebViewNetworkRetryFailed(String errorType);
+
+  /// No description provided for @debuffReminderTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'削甲提醒'**
+  String get debuffReminderTitle;
+
+  /// No description provided for @debuffReminderSourcePort.
+  ///
+  /// In zh, this message translates to:
+  /// **'母港'**
+  String get debuffReminderSourcePort;
+
+  /// No description provided for @debuffReminderSourceBattleResult.
+  ///
+  /// In zh, this message translates to:
+  /// **'战斗结算'**
+  String get debuffReminderSourceBattleResult;
+
+  /// No description provided for @debuffReminderSourceAirDefense.
+  ///
+  /// In zh, this message translates to:
+  /// **'基地防空'**
+  String get debuffReminderSourceAirDefense;
+
+  /// No description provided for @debuffReminderMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'{source}：检测到解谜／削弱提示。'**
+  String debuffReminderMessage(String source);
+
+  /// No description provided for @debuffReminderSectionTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏内提醒'**
+  String get debuffReminderSectionTitle;
+
+  /// No description provided for @debuffReminderSettingTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'削甲提醒'**
+  String get debuffReminderSettingTitle;
+
+  /// No description provided for @debuffReminderSettingSubtitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'两种方式均附带震动；检测到解谜／削弱提示时提醒'**
+  String get debuffReminderSettingSubtitle;
+
+  /// No description provided for @debuffReminderStyleDialog.
+  ///
+  /// In zh, this message translates to:
+  /// **'确认弹窗（默认）'**
+  String get debuffReminderStyleDialog;
+
+  /// No description provided for @debuffReminderStyleTopNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'顶部提醒'**
+  String get debuffReminderStyleTopNotice;
+
   /// No description provided for @cameraAvoidanceTitle.
   ///
   /// In zh, this message translates to:
@@ -397,10 +643,22 @@ abstract class AppLocalizations {
   /// **'匿名设备与使用统计'**
   String get telemetryAnonymousStatsTitle;
 
+  /// No description provided for @telemetrySaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'设置保存失败，当前已停止统计。重启后设置可能恢复，请重试保存。'**
+  String get telemetrySaveFailed;
+
+  /// No description provided for @telemetryRetrySave.
+  ///
+  /// In zh, this message translates to:
+  /// **'重试保存统计设置'**
+  String get telemetryRetrySave;
+
   /// No description provided for @telemetryAnonymousStatsDesc.
   ///
   /// In zh, this message translates to:
-  /// **'发送匿名统计数据以帮助开发者持续优化和改进应用。不包含任何账号或隐私信息。'**
+  /// **'发送包含设备信息和渲染模式的匿名统计数据，以帮助开发者持续优化和改进应用。不包含任何账号或隐私信息。'**
   String get telemetryAnonymousStatsDesc;
 
   /// No description provided for @diagnosticPrivacyTitle.
@@ -732,6 +990,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'晴空蓝'**
   String get themeClearSkyBlue;
+
+  /// No description provided for @uiFontSizeTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'界面字号'**
+  String get uiFontSizeTitle;
+
+  /// No description provided for @uiFontSizeDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认跟随系统。'**
+  String get uiFontSizeDescription;
+
+  /// No description provided for @uiFontSizeSystem.
+  ///
+  /// In zh, this message translates to:
+  /// **'默认（跟随系统）'**
+  String get uiFontSizeSystem;
+
+  /// No description provided for @uiFontSizeSmall.
+  ///
+  /// In zh, this message translates to:
+  /// **'小'**
+  String get uiFontSizeSmall;
+
+  /// No description provided for @uiFontSizeMedium.
+  ///
+  /// In zh, this message translates to:
+  /// **'中'**
+  String get uiFontSizeMedium;
+
+  /// No description provided for @uiFontSizeLarge.
+  ///
+  /// In zh, this message translates to:
+  /// **'大'**
+  String get uiFontSizeLarge;
 
   /// No description provided for @uiDisplaySizeTitle.
   ///
@@ -1141,6 +1435,66 @@ abstract class AppLocalizations {
   /// **'编队简报'**
   String get fleetBrief;
 
+  /// No description provided for @fleetTransportPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通（战车）运输量'**
+  String get fleetTransportPoints;
+
+  /// No description provided for @fleetTransportOrdinary.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通运输'**
+  String get fleetTransportOrdinary;
+
+  /// No description provided for @fleetTransportTank.
+  ///
+  /// In zh, this message translates to:
+  /// **'战车运输'**
+  String get fleetTransportTank;
+
+  /// No description provided for @fleetTransportPairedValues.
+  ///
+  /// In zh, this message translates to:
+  /// **'{normal}（{tank}）'**
+  String fleetTransportPairedValues(int normal, int tank);
+
+  /// No description provided for @fleetCombinedTransportPoints.
+  ///
+  /// In zh, this message translates to:
+  /// **'联合运输量'**
+  String get fleetCombinedTransportPoints;
+
+  /// No description provided for @fleetShowTransportDetails.
+  ///
+  /// In zh, this message translates to:
+  /// **'查看运输量详情'**
+  String get fleetShowTransportDetails;
+
+  /// No description provided for @fleetTransportContribution.
+  ///
+  /// In zh, this message translates to:
+  /// **'本队基础 TP'**
+  String get fleetTransportContribution;
+
+  /// No description provided for @fleetTransportTotal.
+  ///
+  /// In zh, this message translates to:
+  /// **'合计'**
+  String get fleetTransportTotal;
+
+  /// No description provided for @fleetTransportKinuBonus.
+  ///
+  /// In zh, this message translates to:
+  /// **'鬼怒改二内置加成'**
+  String get fleetTransportKinuBonus;
+
+  /// No description provided for @fleetTransportRankValues.
+  ///
+  /// In zh, this message translates to:
+  /// **'S：{s}（A：{a}）'**
+  String fleetTransportRankValues(int s, int a);
+
   /// No description provided for @expeditionBrief.
   ///
   /// In zh, this message translates to:
@@ -1212,6 +1566,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'出击前检查'**
   String get preSortieCheck;
+
+  /// No description provided for @sortieExperience.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击经验'**
+  String get sortieExperience;
 
   /// No description provided for @sortieCheckShipsMode.
   ///
@@ -1291,11 +1651,11 @@ abstract class AppLocalizations {
   /// **'任务说明'**
   String get questDesc;
 
-  /// No description provided for @baseReward.
+  /// No description provided for @questRewards.
   ///
   /// In zh, this message translates to:
-  /// **'基础奖励'**
-  String get baseReward;
+  /// **'任务奖励'**
+  String get questRewards;
 
   /// No description provided for @accepted.
   ///
@@ -1399,17 +1759,11 @@ abstract class AppLocalizations {
   /// **'关于 ヤハギ'**
   String get aboutApp;
 
-  /// No description provided for @aboutSubtitle.
+  /// No description provided for @editionVersion.
   ///
   /// In zh, this message translates to:
-  /// **'版本 学习版 1.0.2 · 免责声明 · 检查更新'**
-  String get aboutSubtitle;
-
-  /// No description provided for @version.
-  ///
-  /// In zh, this message translates to:
-  /// **'版本 学习版 1.0.2'**
-  String get version;
+  /// **'学习版 {number}'**
+  String editionVersion(String number);
 
   /// No description provided for @disclaimerTitle.
   ///
@@ -1458,6 +1812,12 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'开源协议: MIT License'**
   String get openSourceLicense;
+
+  /// No description provided for @harmonyOsSansNotice.
+  ///
+  /// In zh, this message translates to:
+  /// **'本应用使用 HarmonyOS Sans 字体。© 2021 Huawei Device Co., Ltd.'**
+  String get harmonyOsSansNotice;
 
   /// No description provided for @newVersionFound.
   ///
@@ -3447,7 +3807,7 @@ abstract class AppLocalizations {
   /// No description provided for @nativeGameSurfaceSwitchRenderingModeHint.
   ///
   /// In zh, this message translates to:
-  /// **'当前设备暂不兼容此模式。请滚动左侧菜单，前往【设置 - 画面与声音】切换渲染模式。'**
+  /// **'当前设备暂不兼容此模式。请滚动左侧菜单，前往【设置 - 游戏运行】切换渲染模式。'**
   String get nativeGameSurfaceSwitchRenderingModeHint;
 
   /// No description provided for @nativeGameSurfacePageInitializationFailed.
@@ -3552,7 +3912,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTabScreen.
   ///
   /// In zh, this message translates to:
-  /// **'画面与声音'**
+  /// **'外观与布局'**
   String get settingsTabScreen;
 
   /// No description provided for @settingsTabSound.
@@ -3564,31 +3924,31 @@ abstract class AppLocalizations {
   /// No description provided for @settingsTabBattle.
   ///
   /// In zh, this message translates to:
-  /// **'战斗'**
+  /// **'出击与战斗'**
   String get settingsTabBattle;
 
   /// No description provided for @settingsTabNotification.
   ///
   /// In zh, this message translates to:
-  /// **'通知'**
+  /// **'通知与提醒'**
   String get settingsTabNotification;
 
   /// No description provided for @settingsTabNetwork.
   ///
   /// In zh, this message translates to:
-  /// **'网络'**
+  /// **'网络与连接'**
   String get settingsTabNetwork;
 
   /// No description provided for @settingsTabData.
   ///
   /// In zh, this message translates to:
-  /// **'数据'**
+  /// **'数据管理'**
   String get settingsTabData;
 
   /// No description provided for @settingsTabAboutSupport.
   ///
   /// In zh, this message translates to:
-  /// **'关于'**
+  /// **'关于与支持'**
   String get settingsTabAboutSupport;
 
   /// No description provided for @notificationSectionSystem.
@@ -3956,6 +4316,42 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'到达出击节点时，在未卜先知中提示该点上次使用的阵形。'**
   String get battleLastFormationHintDesc;
+
+  /// No description provided for @fleetInformationSyncTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'编队信息同步'**
+  String get fleetInformationSyncTitle;
+
+  /// No description provided for @fleetInformationSyncImmediate.
+  ///
+  /// In zh, this message translates to:
+  /// **'即时同步'**
+  String get fleetInformationSyncImmediate;
+
+  /// No description provided for @fleetInformationSyncSettlement.
+  ///
+  /// In zh, this message translates to:
+  /// **'结算同步'**
+  String get fleetInformationSyncSettlement;
+
+  /// No description provided for @fleetInformationSyncImmediateDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'收到战斗数据后更新编队血量和损管消耗。'**
+  String get fleetInformationSyncImmediateDesc;
+
+  /// No description provided for @fleetInformationSyncSettlementDesc.
+  ///
+  /// In zh, this message translates to:
+  /// **'收到战斗结算后更新编队血量和损管消耗。'**
+  String get fleetInformationSyncSettlementDesc;
+
+  /// No description provided for @fleetInformationSyncSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'保存失败，请重试。'**
+  String get fleetInformationSyncSaveFailed;
 
   /// No description provided for @battleEnemyPreviewPosition.
   ///
@@ -4677,6 +5073,42 @@ abstract class AppLocalizations {
   /// **'完成条件'**
   String get completionConditions;
 
+  /// No description provided for @questEligibleFleets.
+  ///
+  /// In zh, this message translates to:
+  /// **'可完成任务编队:'**
+  String get questEligibleFleets;
+
+  /// No description provided for @questNoEligibleFleet.
+  ///
+  /// In zh, this message translates to:
+  /// **'无满足要求舰队'**
+  String get questNoEligibleFleet;
+
+  /// No description provided for @questEligibleFleetFirst.
+  ///
+  /// In zh, this message translates to:
+  /// **'第一舰队'**
+  String get questEligibleFleetFirst;
+
+  /// No description provided for @questEligibleFleetSecond.
+  ///
+  /// In zh, this message translates to:
+  /// **'第二舰队'**
+  String get questEligibleFleetSecond;
+
+  /// No description provided for @questEligibleFleetThird.
+  ///
+  /// In zh, this message translates to:
+  /// **'第三舰队'**
+  String get questEligibleFleetThird;
+
+  /// No description provided for @questEligibleFleetFourth.
+  ///
+  /// In zh, this message translates to:
+  /// **'第四舰队'**
+  String get questEligibleFleetFourth;
+
   /// No description provided for @questRelations.
   ///
   /// In zh, this message translates to:
@@ -4860,6 +5292,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'正在等待 Wi-Fi，连接后会自动继续下载。'**
   String get gameResourceCacheWaitingForWifi;
+
+  /// No description provided for @gameResourceCachePreloadProxyBlocked.
+  ///
+  /// In zh, this message translates to:
+  /// **'串联 Kanxy 时已暂停预下载。关闭 Kanxy VPN，并在 Yahagi 的网络设置中切回系统网络后可继续。'**
+  String get gameResourceCachePreloadProxyBlocked;
+
+  /// No description provided for @gameResourceCacheManifestNotReady.
+  ///
+  /// In zh, this message translates to:
+  /// **'资源清单尚未就绪。请进入游戏，等清单加载完成后再开始下载。'**
+  String get gameResourceCacheManifestNotReady;
+
+  /// No description provided for @gameResourceCacheKanxyClearAndReload.
+  ///
+  /// In zh, this message translates to:
+  /// **'清除 Kanxy 缓存并刷新游戏'**
+  String get gameResourceCacheKanxyClearAndReload;
+
+  /// No description provided for @gameResourceCacheKanxyReloaded.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清除 Yahagi 的 Kanxy 资源缓存并刷新游戏。'**
+  String get gameResourceCacheKanxyReloaded;
+
+  /// No description provided for @gameResourceCacheKanxyCleared.
+  ///
+  /// In zh, this message translates to:
+  /// **'已清除 Yahagi 的 Kanxy 资源缓存，请手动刷新游戏。'**
+  String get gameResourceCacheKanxyCleared;
 
   /// No description provided for @gameResourceCacheClearConfirmTitle.
   ///
@@ -6419,7 +6881,7 @@ abstract class AppLocalizations {
   /// No description provided for @topNoticeEnabledSubtitle.
   ///
   /// In zh, this message translates to:
-  /// **'在顶栏「ヤハギ」右侧显示开发、改修、出击检查与任务完成提示'**
+  /// **'在「ヤハギ」右侧显示游戏提醒'**
   String get topNoticeEnabledSubtitle;
 
   /// No description provided for @topNoticeDurationTitle.
@@ -6451,6 +6913,96 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'15 秒'**
   String get topNoticeDuration15s;
+
+  /// No description provided for @topNoticeGroupFleet.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击与远征'**
+  String get topNoticeGroupFleet;
+
+  /// No description provided for @topNoticeGroupOperation.
+  ///
+  /// In zh, this message translates to:
+  /// **'操作结果'**
+  String get topNoticeGroupOperation;
+
+  /// No description provided for @topNoticeGroupOther.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他提醒'**
+  String get topNoticeGroupOther;
+
+  /// No description provided for @topNoticeKindSortieHeavyDamage.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击大破提醒'**
+  String get topNoticeKindSortieHeavyDamage;
+
+  /// No description provided for @topNoticeKindSortieSupply.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击补给提醒'**
+  String get topNoticeKindSortieSupply;
+
+  /// No description provided for @topNoticeKindExpeditionHeavyDamage.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征大破提醒'**
+  String get topNoticeKindExpeditionHeavyDamage;
+
+  /// No description provided for @topNoticeKindExpeditionSupply.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征补给提醒'**
+  String get topNoticeKindExpeditionSupply;
+
+  /// No description provided for @topNoticeKindExpeditionSuccess.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征成功提醒'**
+  String get topNoticeKindExpeditionSuccess;
+
+  /// No description provided for @topNoticeKindSortieCapacity.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击容量提醒'**
+  String get topNoticeKindSortieCapacity;
+
+  /// No description provided for @topNoticeKindEquipmentDevelopment.
+  ///
+  /// In zh, this message translates to:
+  /// **'装备开发'**
+  String get topNoticeKindEquipmentDevelopment;
+
+  /// No description provided for @topNoticeKindEquipmentImprovement.
+  ///
+  /// In zh, this message translates to:
+  /// **'装备改修'**
+  String get topNoticeKindEquipmentImprovement;
+
+  /// No description provided for @topNoticeKindModernization.
+  ///
+  /// In zh, this message translates to:
+  /// **'近代化改修'**
+  String get topNoticeKindModernization;
+
+  /// No description provided for @topNoticeKindMarriage.
+  ///
+  /// In zh, this message translates to:
+  /// **'誓约'**
+  String get topNoticeKindMarriage;
+
+  /// No description provided for @topNoticeKindPracticeExperience.
+  ///
+  /// In zh, this message translates to:
+  /// **'演习经验'**
+  String get topNoticeKindPracticeExperience;
+
+  /// No description provided for @topNoticeKindQuestCompletion.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务达成'**
+  String get topNoticeKindQuestCompletion;
 
   /// No description provided for @questCompletionSingleNotice.
   ///
@@ -6679,6 +7231,36 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'补强增设插槽闲置'**
   String get noticeSortieReasonExpansionSlot;
+
+  /// No description provided for @noticeSortieHeavyDamage.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击提醒：第 {fleets} 舰队有大破舰'**
+  String noticeSortieHeavyDamage(String fleets);
+
+  /// No description provided for @noticeSortieSupplyWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'出击提醒：第 {fleets} 舰队尚未补给'**
+  String noticeSortieSupplyWarning(String fleets);
+
+  /// No description provided for @noticeExpeditionHeavyDamage.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征提醒：第 {fleets} 舰队有大破舰'**
+  String noticeExpeditionHeavyDamage(String fleets);
+
+  /// No description provided for @noticeExpeditionPossibleFailure.
+  ///
+  /// In zh, this message translates to:
+  /// **'第 {fleet} 舰队执行的 {expedition} 号远征可能失败'**
+  String noticeExpeditionPossibleFailure(int fleet, String expedition);
+
+  /// No description provided for @noticeExpeditionSupplyWarning.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征提醒：第 {fleets} 舰队尚未补给'**
+  String noticeExpeditionSupplyWarning(String fleets);
 
   /// No description provided for @lockUi.
   ///
@@ -6977,7 +7559,7 @@ abstract class AppLocalizations {
   /// No description provided for @customFontDefault.
   ///
   /// In zh, this message translates to:
-  /// **'默认字体（跟随界面语言）'**
+  /// **'默认字体（系统字体大小）'**
   String get customFontDefault;
 
   /// No description provided for @customFontImport.
@@ -7115,19 +7697,19 @@ abstract class AppLocalizations {
   /// No description provided for @summaryFleetMinMorale.
   ///
   /// In zh, this message translates to:
-  /// **'最低疲劳 {value}'**
+  /// **'最低士气 {value}'**
   String summaryFleetMinMorale(int value);
 
   /// No description provided for @summaryExpedition.
   ///
   /// In zh, this message translates to:
-  /// **'进行中 {active}/3 · 最近 {time}'**
+  /// **'进行中 {active}/3 · 下次完成 {time}'**
   String summaryExpedition(int active, String time);
 
   /// No description provided for @summaryRepair.
   ///
   /// In zh, this message translates to:
-  /// **'使用中 {busy}/{total} · 最近 {time}'**
+  /// **'使用中 {busy}/{total} · 下次完成 {time}'**
   String summaryRepair(int busy, int total, String time);
 
   /// No description provided for @summaryRepairBusy.
@@ -7231,6 +7813,342 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'{count} 项查询条件已生效'**
   String questQueryActive(int count);
+
+  /// No description provided for @settingsTabRuntime.
+  ///
+  /// In zh, this message translates to:
+  /// **'游戏运行'**
+  String get settingsTabRuntime;
+
+  /// No description provided for @settingsGroupAppearance.
+  ///
+  /// In zh, this message translates to:
+  /// **'基础外观'**
+  String get settingsGroupAppearance;
+
+  /// No description provided for @settingsGroupScreenAdaptation.
+  ///
+  /// In zh, this message translates to:
+  /// **'屏幕适配'**
+  String get settingsGroupScreenAdaptation;
+
+  /// No description provided for @settingsGroupLayoutPosition.
+  ///
+  /// In zh, this message translates to:
+  /// **'布局与位置'**
+  String get settingsGroupLayoutPosition;
+
+  /// No description provided for @settingsGroupContentCustomization.
+  ///
+  /// In zh, this message translates to:
+  /// **'内容自定义'**
+  String get settingsGroupContentCustomization;
+
+  /// No description provided for @settingsGroupLayoutManagement.
+  ///
+  /// In zh, this message translates to:
+  /// **'布局管理'**
+  String get settingsGroupLayoutManagement;
+
+  /// No description provided for @settingsOtherModuleDisplay.
+  ///
+  /// In zh, this message translates to:
+  /// **'其他模块显示'**
+  String get settingsOtherModuleDisplay;
+
+  /// No description provided for @settingsEditInformationLayout.
+  ///
+  /// In zh, this message translates to:
+  /// **'信息面板布局编辑'**
+  String get settingsEditInformationLayout;
+
+  /// No description provided for @settingsEditHdLayout.
+  ///
+  /// In zh, this message translates to:
+  /// **'HD布局编辑'**
+  String get settingsEditHdLayout;
+
+  /// No description provided for @settingsResetMenuOrder.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复菜单栏顺序'**
+  String get settingsResetMenuOrder;
+
+  /// No description provided for @settingsResetCardOrder.
+  ///
+  /// In zh, this message translates to:
+  /// **'恢复功能区卡片顺序'**
+  String get settingsResetCardOrder;
+
+  /// No description provided for @settingsGroupPerformanceRendering.
+  ///
+  /// In zh, this message translates to:
+  /// **'性能与画面'**
+  String get settingsGroupPerformanceRendering;
+
+  /// No description provided for @settingsGroupSubtitles.
+  ///
+  /// In zh, this message translates to:
+  /// **'字幕'**
+  String get settingsGroupSubtitles;
+
+  /// No description provided for @settingsGroupScreenBackground.
+  ///
+  /// In zh, this message translates to:
+  /// **'保持运行'**
+  String get settingsGroupScreenBackground;
+
+  /// No description provided for @settingsGroupInformationCapture.
+  ///
+  /// In zh, this message translates to:
+  /// **'信息读取'**
+  String get settingsGroupInformationCapture;
+
+  /// No description provided for @settingsFrameRefreshConfirm.
+  ///
+  /// In zh, this message translates to:
+  /// **'框架刷新前确认'**
+  String get settingsFrameRefreshConfirm;
+
+  /// No description provided for @settingsFrameRefreshConfirmDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'从顶栏刷新游戏框架前显示确认对话框。'**
+  String get settingsFrameRefreshConfirmDescription;
+
+  /// No description provided for @settingsFrameRefreshConfirmSaveFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'框架刷新确认设置保存失败，请重试。'**
+  String get settingsFrameRefreshConfirmSaveFailed;
+
+  /// No description provided for @settingsGroupDebuff.
+  ///
+  /// In zh, this message translates to:
+  /// **'解谜与削甲'**
+  String get settingsGroupDebuff;
+
+  /// No description provided for @settingsGroupShipStatusFeedback.
+  ///
+  /// In zh, this message translates to:
+  /// **'舰娘状态反馈'**
+  String get settingsGroupShipStatusFeedback;
+
+  /// No description provided for @settingsGroupSystemNotifications.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统通知'**
+  String get settingsGroupSystemNotifications;
+
+  /// No description provided for @settingsEnableSystemNotifications.
+  ///
+  /// In zh, this message translates to:
+  /// **'启用系统通知'**
+  String get settingsEnableSystemNotifications;
+
+  /// No description provided for @settingsSystemNotificationSound.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统通知提示音'**
+  String get settingsSystemNotificationSound;
+
+  /// No description provided for @settingsSystemNotificationVibration.
+  ///
+  /// In zh, this message translates to:
+  /// **'系统通知振动'**
+  String get settingsSystemNotificationVibration;
+
+  /// No description provided for @settingsGroupDataUpdates.
+  ///
+  /// In zh, this message translates to:
+  /// **'资料更新'**
+  String get settingsGroupDataUpdates;
+
+  /// No description provided for @settingsGroupDataSharingPrivacy.
+  ///
+  /// In zh, this message translates to:
+  /// **'数据共享与隐私'**
+  String get settingsGroupDataSharingPrivacy;
+
+  /// No description provided for @settingsGroupClearLocalData.
+  ///
+  /// In zh, this message translates to:
+  /// **'清理本地数据'**
+  String get settingsGroupClearLocalData;
+
+  /// No description provided for @settingsGroupAccount.
+  ///
+  /// In zh, this message translates to:
+  /// **'账号操作'**
+  String get settingsGroupAccount;
+
+  /// No description provided for @settingsGroupDiagnosticsSupport.
+  ///
+  /// In zh, this message translates to:
+  /// **'诊断与支持'**
+  String get settingsGroupDiagnosticsSupport;
+
+  /// No description provided for @settingsStatusEnabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已开启'**
+  String get settingsStatusEnabled;
+
+  /// No description provided for @settingsStatusDisabled.
+  ///
+  /// In zh, this message translates to:
+  /// **'已关闭'**
+  String get settingsStatusDisabled;
+
+  /// No description provided for @settingsFleetDisplayStandard.
+  ///
+  /// In zh, this message translates to:
+  /// **'普通舰队卡片'**
+  String get settingsFleetDisplayStandard;
+
+  /// No description provided for @settingsFleetDisplayHd.
+  ///
+  /// In zh, this message translates to:
+  /// **'HD 双列舰队卡片'**
+  String get settingsFleetDisplayHd;
+
+  /// No description provided for @briefingDisplayTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'简报展示方式'**
+  String get briefingDisplayTitle;
+
+  /// No description provided for @briefingDisplayDescription.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠式可同时展开多个模块；标签式通过顶部标签切换模块。HD 模式下无效。'**
+  String get briefingDisplayDescription;
+
+  /// No description provided for @briefingDisplayAccordion.
+  ///
+  /// In zh, this message translates to:
+  /// **'折叠式'**
+  String get briefingDisplayAccordion;
+
+  /// No description provided for @briefingDisplayTabs.
+  ///
+  /// In zh, this message translates to:
+  /// **'标签式'**
+  String get briefingDisplayTabs;
+
+  /// No description provided for @briefingTabForecast.
+  ///
+  /// In zh, this message translates to:
+  /// **'先知'**
+  String get briefingTabForecast;
+
+  /// No description provided for @briefingTabFleet.
+  ///
+  /// In zh, this message translates to:
+  /// **'编队'**
+  String get briefingTabFleet;
+
+  /// No description provided for @briefingTabLandBase.
+  ///
+  /// In zh, this message translates to:
+  /// **'陆基'**
+  String get briefingTabLandBase;
+
+  /// No description provided for @briefingTabExpedition.
+  ///
+  /// In zh, this message translates to:
+  /// **'远征'**
+  String get briefingTabExpedition;
+
+  /// No description provided for @briefingTabRepair.
+  ///
+  /// In zh, this message translates to:
+  /// **'入渠'**
+  String get briefingTabRepair;
+
+  /// No description provided for @briefingTabConstruction.
+  ///
+  /// In zh, this message translates to:
+  /// **'建造'**
+  String get briefingTabConstruction;
+
+  /// No description provided for @briefingTabQuests.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务'**
+  String get briefingTabQuests;
+
+  /// No description provided for @briefingTabPreSortie.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查'**
+  String get briefingTabPreSortie;
+
+  /// No description provided for @questProgressDataTitle.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务进度资料'**
+  String get questProgressDataTitle;
+
+  /// No description provided for @questProgressDataVersion.
+  ///
+  /// In zh, this message translates to:
+  /// **'资料版本：{version}'**
+  String questProgressDataVersion(String version);
+
+  /// No description provided for @questProgressDataSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'来源：{source}'**
+  String questProgressDataSource(String source);
+
+  /// No description provided for @questProgressBundledSource.
+  ///
+  /// In zh, this message translates to:
+  /// **'Poi（内置）'**
+  String get questProgressBundledSource;
+
+  /// No description provided for @questProgressCheckUpdates.
+  ///
+  /// In zh, this message translates to:
+  /// **'检查任务进度资料更新'**
+  String get questProgressCheckUpdates;
+
+  /// No description provided for @questProgressChecking.
+  ///
+  /// In zh, this message translates to:
+  /// **'正在检查任务进度资料…'**
+  String get questProgressChecking;
+
+  /// No description provided for @questProgressUpToDate.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务进度资料已经是最新版本。'**
+  String get questProgressUpToDate;
+
+  /// No description provided for @questProgressUpdated.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务进度资料已从 {oldVersion} 更新至 {newVersion}，并已立即生效。'**
+  String questProgressUpdated(String oldVersion, String newVersion);
+
+  /// No description provided for @questProgressNetworkError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法连接任务进度资料来源，请稍后重试。'**
+  String get questProgressNetworkError;
+
+  /// No description provided for @questProgressValidationError.
+  ///
+  /// In zh, this message translates to:
+  /// **'任务进度资料未通过校验，已保留现有版本。'**
+  String get questProgressValidationError;
+
+  /// No description provided for @questProgressStorageError.
+  ///
+  /// In zh, this message translates to:
+  /// **'无法保存任务进度资料，已保留现有版本。'**
+  String get questProgressStorageError;
 }
 
 class _AppLocalizationsDelegate

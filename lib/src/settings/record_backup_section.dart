@@ -29,7 +29,13 @@ class RecordBackupSection extends StatelessWidget with SettingsUIHelpers {
       final result = await operation();
       if (result != null && context.mounted) _notice(context, result);
     } catch (error) {
-      if (context.mounted) _notice(context, '$error', error: true);
+      if (context.mounted) {
+        _notice(
+          context,
+          RecordBackupStrings.of(context).errorMessage(error),
+          error: true,
+        );
+      }
     }
   }
 
@@ -47,6 +53,7 @@ class RecordBackupSection extends StatelessWidget with SettingsUIHelpers {
           .where((entry) => entry.key != 'pending_construction_logs')
           .fold<int>(0, (sum, entry) => sum + entry.value.length);
       final confirmed = await showDialog<bool>(
+        barrierDismissible: false,
         context: context,
         builder: (dialog) => AlertDialog(
           title: Text(strings.restoreTitle),
@@ -70,7 +77,13 @@ class RecordBackupSection extends StatelessWidget with SettingsUIHelpers {
       await service.restore(archive);
       if (context.mounted) _notice(context, strings.restoreDone);
     } catch (error) {
-      if (context.mounted) _notice(context, '$error', error: true);
+      if (context.mounted) {
+        _notice(
+          context,
+          RecordBackupStrings.of(context).errorMessage(error),
+          error: true,
+        );
+      }
     }
   }
 
@@ -78,6 +91,7 @@ class RecordBackupSection extends StatelessWidget with SettingsUIHelpers {
     final scope = service.session.current;
     final strings = RecordBackupStrings.of(context);
     final destination = await showDialog<_ExportDestination>(
+      barrierDismissible: false,
       context: context,
       builder: (dialog) => AlertDialog(
         title: Text(strings.export),

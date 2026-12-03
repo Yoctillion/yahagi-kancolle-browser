@@ -61,12 +61,14 @@ class ActivityWebViewHost internal constructor(
         )
     },
     private val webViewCleanup: NativeGameWebViewCleanup = AndroidNativeGameWebViewCleanup,
+    private val startupChecksEnabled: () -> Boolean = { true },
 ) {
     constructor(
         context: Context,
         contentRoot: FrameLayout,
         eventSink: NativeGameWebViewEventSink,
         onPresentationStateChanged: (Boolean) -> Unit = {},
+        startupChecksEnabled: () -> Boolean = { true },
     ) : this(
         context = context,
         contentRoot = contentRoot,
@@ -82,6 +84,7 @@ class ActivityWebViewHost internal constructor(
             )
         },
         webViewCleanup = AndroidNativeGameWebViewCleanup,
+        startupChecksEnabled = startupChecksEnabled,
     )
 
     private val state = NativeGameWebViewHostState()
@@ -137,12 +140,24 @@ class ActivityWebViewHost internal constructor(
                 return null
             }
             resources.webView = createdWebView
+            val horizontalScrollbar = createdWebView.isHorizontalScrollBarEnabled
+            val verticalScrollbar = createdWebView.isVerticalScrollBarEnabled
+            fun updateScrollbars(isGame: Boolean) {
+                createdWebView.isHorizontalScrollBarEnabled = !isGame && horizontalScrollbar
+                createdWebView.isVerticalScrollBarEnabled = !isGame && verticalScrollbar
+            }
             val client = NativeGameWebViewClient(
                 generation = generation,
                 sink = eventSink,
                 acceptsGeneration = { state.accepts(generation) },
                 prepareRenderProcessGone = ::prepareRenderProcessGone,
                 onRenderProcessGone = ::onRenderProcessGone,
+                onMainFrameNavigationStarted = { view ->
+                    if (view === createdWebView && state.accepts(generation) && ownedResources === resources) {
+                        updateScrollbars(isGame = false)
+                    }
+                },
+                startupChecksEnabled = startupChecksEnabled,
             )
             val presentationQuery = NativeGamePresentationQuery()
             client.setPresentationHintHandler {
@@ -152,12 +167,17 @@ class ActivityWebViewHost internal constructor(
                         createdWebView.evaluateJavascript(NativeGamePresentationQuery.SCRIPT) { result ->
                             if (state.accepts(generation) && ownedResources?.webView === createdWebView) {
                                 when (presentationQuery.resolve(token, client.documentEpoch, result)) {
-                                    "pending" -> eventSink.presentationPending(generation)
+                                    "pending" -> {
+                                        updateScrollbars(isGame = false)
+                                        eventSink.presentationPending(generation)
+                                    }
                                     "web" -> {
+                                        updateScrollbars(isGame = false)
                                         eventSink.presentationChanged(generation, false)
                                         onPresentationStateChanged(false)
                                     }
                                     "game" -> {
+                                        updateScrollbars(isGame = true)
                                         eventSink.presentationChanged(generation, true)
                                         onPresentationStateChanged(true)
                                     }
@@ -212,22 +232,33 @@ class ActivityWebViewHost internal constructor(
         if (!state.accepts(generation)) {
             return false
         }
-        val physicalBounds = bounds?.toPhysicalBounds(contentRoot.width, contentRoot.height)
-        if (physicalBounds == null) {
+        val viewport = bounds?.toPhysicalBounds(contentRoot.width, contentRoot.height)
+        val plane = bounds?.toLayoutBounds(contentRoot.width, contentRoot.height)
+        if (viewport == null || plane == null) {
             hasValidBounds = false
             ownedResources?.overlay?.visibility = View.INVISIBLE
             return false
         }
         val activeOverlay = ownedResources?.overlay ?: return false
-        activeOverlay.layoutParams = FrameLayout.LayoutParams(
-            physicalBounds.width,
-            physicalBounds.height,
-        ).apply {
-            leftMargin = physicalBounds.left
-            topMargin = physicalBounds.top
-        }
+        val webView = ownedResources?.webView ?: return false
+        // Native overlays do not inherit Flutter's ClipRect. Keep that clip
+        // as the outer container and the complete game plane as its child.
+        // Camera/system padding therefore stays empty without refitting the
+        // full canvas into the cropped visible rectangle.
+        updateFrame(activeOverlay, viewport.left, viewport.top, viewport.width, viewport.height)
+        updateFrame(webView, plane.left - viewport.left, plane.top - viewport.top, plane.width, plane.height)
         hasValidBounds = true
         return true
+    }
+
+    private fun updateFrame(view: View, left: Int, top: Int, width: Int, height: Int) {
+        val previous = view.layoutParams as? FrameLayout.LayoutParams
+        if (previous != null && previous.width == width && previous.height == height &&
+            previous.leftMargin == left && previous.topMargin == top) return
+        view.layoutParams = FrameLayout.LayoutParams(width, height).apply {
+            leftMargin = left
+            topMargin = top
+        }
     }
 
     fun setVisible(generation: Long, visible: Boolean): Boolean {
@@ -245,6 +276,33 @@ class ActivityWebViewHost internal constructor(
             return false
         }
         activeOverlay.visibility = View.VISIBLE
+        return true
+    }
+
+    internal fun setStartupCard(generation: Long, card: NativeGameStartupCardData?): Boolean {
+        requireMainThread()
+        if (!state.accepts(generation)) return false
+        val resources = ownedResources ?: return false
+        val overlay = resources.overlay ?: return false
+        val existing = resources.startupCard
+        when {
+            card == null -> {
+                existing?.let(overlay::removeView)
+                resources.startupCard = null
+            }
+            existing != null -> existing.update(card)
+            else -> {
+                val layer = NativeGameStartupCard(context).apply { update(card) }
+                overlay.addView(
+                    layer,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+                resources.startupCard = layer
+            }
+        }
         return true
     }
 
@@ -327,6 +385,8 @@ class ActivityWebViewHost internal constructor(
         resources.cleaned = true
         val activeOverlay = resources.overlay
         val activeWebView = resources.webView
+        bestEffort { resources.startupCard?.let { activeOverlay?.removeView(it) } }
+        resources.startupCard = null
         if (!rendererGone) {
             bestEffort { activeWebView?.let(webViewCleanup::stopLoading) }
             // The destroying state makes client callbacks reject this generation.
@@ -363,6 +423,7 @@ class ActivityWebViewHost internal constructor(
         val generation: Long,
         var overlay: FrameLayout? = null,
         var webView: WebView? = null,
+        var startupCard: NativeGameStartupCard? = null,
         var cleaned: Boolean = false,
     )
 

@@ -33,7 +33,9 @@
 | 平台 | 取得方式與說明 |
 | --- | --- |
 | Android | 本專案主要維護的版本，在發布頁面下載 APK 安裝。 |
-| iOS | 發布頁面提供由 [Kutinana](https://github.com/Kutinana) 製作的第三方移植版 IPA。安裝方式、支援功能和維護情況請以對應版本的發布說明為準。 |
+| iOS | 由 [Kutinana](https://github.com/Kutinana) 製作的第三方移植版，可在 [發布頁面](https://github.com/yamatosaki/yahagi-kancolle-browser/releases) 下載 IPA 側載安裝，也可透過 [TestFlight 公開測試](https://testflight.apple.com/join/WWU4StEm) 安裝。安裝方式、支援功能和維護情況請以對應版本的發布說明為準。 |
+
+使用 TestFlight 時，請先在 App Store 安裝 Apple 官方的 TestFlight；測試名額及版本有效期以邀請頁面和 TestFlight 中的顯示為準。
 
 更新 Android 版本時，請優先按照發布說明覆蓋安裝。解除安裝應用程式、清除應用程式資料或更換裝置前，請先匯出需要保留的航海日誌與編成記錄。
 
@@ -185,7 +187,7 @@
 | 項目 | 資料處理方式 |
 | --- | --- |
 | 航海日誌與編成記錄 | 儲存在本機；由使用者選擇匯出、還原或同步到指定文件資料夾。 |
-| 匿名裝置與使用統計 | 使用 TelemetryDeck，預設開啟，可在設定中關閉。 |
+| 匿名裝置與使用統計 | 使用 TelemetryDeck 統計匿名裝置資訊和目前渲染模式等使用情況，預設開啟，可在設定中關閉。 |
 | KCWiki 資料貢獻 | 預設關閉；在版本和設定支援時，由使用者自行選擇是否啟用。 |
 | 診斷檔案 | 由使用者手動儲存或透過系統分享面板傳送，應用程式不會自動上傳診斷檔案。 |
 
@@ -207,7 +209,7 @@
 
 ヤハギ以開放原始碼的方式開發，歡迎提交 Issue、Pull Request，參與功能改進、相容性測試、文件與本地化。
 
-從原始碼建置或執行測試，請參閱 [原始碼建置與驗證（簡體中文）](BUILDING.md)。參與開發前請閱讀 [貢獻指南](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/CONTRIBUTING.md) 和 [安全政策](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md)。
+從原始碼建置或執行測試，請參閱 [原始碼建置與驗證（簡體中文）](BUILDING.md)，也可透過 Fork 後的 GitHub Actions 自行打包。修改介面、資源或開發獨立版本，請參閱 [客製化與二次開發（簡體中文）](CUSTOMIZING.md)。參與開發前請閱讀 [貢獻指南](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/CONTRIBUTING.md) 和 [安全政策](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md)。
 
 專案原始碼使用 [MIT License](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/LICENSE)。第三方字型、相依套件與資產說明見 [THIRD_PARTY_NOTICES](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/THIRD_PARTY_NOTICES)。
 

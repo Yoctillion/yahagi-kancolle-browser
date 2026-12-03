@@ -10,7 +10,10 @@ import android.provider.OpenableColumns
 import android.webkit.WebResourceResponse
 import app.yahagi.kancollebrowser.browser.GameModApplyCoordinator
 import app.yahagi.kancollebrowser.browser.GameModPagePresence
+import app.yahagi.kancollebrowser.browser.KanxyResourceRoute
 import app.yahagi.kancollebrowser.browser.PreparedGameFrameReloadBridgePort
+import com.google.gson.JsonParser
+import io.flutter.FlutterInjector
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -26,6 +29,7 @@ import kotlinx.coroutines.sync.withLock
 internal class GameModManager(
     private val activity: Activity,
     private val reloadBridge: PreparedGameFrameReloadBridgePort,
+    private val kanxyRoute: () -> KanxyResourceRoute? = { null },
     private val onStateChanged: () -> Unit,
 ) : MethodChannel.MethodCallHandler {
     companion object {
@@ -50,6 +54,7 @@ internal class GameModManager(
     private val replies = mutableSetOf<Reply>()
     private var picker: Reply? = null
     private var pickerRequest = 0
+    private var pickerPackageId: String? = null
     private var disposed = false
     @Volatile private var repository: GameModRepository? = null
     @Volatile private var initializationFailed = false
@@ -58,13 +63,36 @@ internal class GameModManager(
     @Volatile private var libraryCoordinator: GameModLibraryCoordinator? = null
     @Volatile private var libraryError: String? = null
     @Volatile private var defaultMigrationWarning: String? = null
+    private val stockShipNames: Map<String, String> by lazy {
+        try {
+            val asset = FlutterInjector.instance().flutterLoader()
+                .getLookupKeyForAsset("assets/data/master_ship_names.json")
+            activity.assets.open(asset).bufferedReader().use { input ->
+                JsonParser.parseReader(input).asJsonObject.getAsJsonObject("names").entrySet()
+                    .mapNotNull { (id, value) ->
+                        if (value.isJsonPrimitive && value.asJsonPrimitive.isString) id to value.asString
+                        else null
+                    }.toMap()
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
     private val coordinateEndpoint = GameModCoordinateEndpoint(
-        snapshot = { if (disposed || initializationFailed || ready.count != 0L) null else repository?.activeCoordinateSnapshot() },
+        snapshot = {
+            if (disposed || initializationFailed || ready.count != 0L) null
+            else repository?.activeCoordinateSnapshot(kanxyVpnActive = kanxyRoute() != null)
+        },
         record = { session, token, ids, failure ->
             if (!disposed && !initializationFailed && ready.count == 0L) {
                 repository?.recordCoordinateResult(session, token, ids, failure)
             }
         },
+        kanxyActive = { !disposed && kanxyRoute() != null },
+        stockShipNames = { stockShipNames },
+    )
+    private val kanxyCoordinates = KanxyGameCoordinateEndpoint(
+        currentRoute = { if (disposed) null else kanxyRoute() },
     )
     private val initialization = scope.async(Dispatchers.IO) {
         try {
@@ -95,12 +123,18 @@ internal class GameModManager(
         val reply = Reply(result).also { replies.add(it) }
         if (disposed) { reply.error("activity_destroyed", "The activity is no longer available"); return }
         if (call.method == "capabilities") {
-            reply.success(mapOf("supported" to supported(), "reason" to if (supported()) "" else "unsupported_platform"))
+            val available = supported()
+            reply.success(mapOf("supported" to available, "reason" to if (available) "" else "unsupported_platform",
+                "archiveUpdateSupported" to available))
             return
         }
         if (!supported()) { reply.error("unsupported_platform", "Mod resources require a supported Android WebView"); return }
         when (call.method) {
             "pickAndPreflightArchive" -> pickArchive(reply)
+            "pickAndPreflightUpdate" -> {
+                val id = ((call.arguments as? Map<*, *>)?.get("id") as? String)?.takeIf { it.isNotEmpty() }
+                if (id == null) reply.error("invalid_argument", "Missing id") else pickArchive(reply, id)
+            }
             "chooseLibraryDirectory" -> chooseLibrary(reply)
             "openLibraryDirectory" -> openLibrary(reply)
             "operationProgress" -> reply.success(progress.snapshot())
@@ -316,10 +350,11 @@ internal class GameModManager(
     }
 
     @Suppress("DEPRECATION")
-    private fun pickArchive(reply: Reply) {
+    private fun pickArchive(reply: Reply, packageId: String? = null) {
         if (picker != null) { reply.error("busy", "A document selection is already open"); return }
         picker = reply
         pickerRequest = PICK_ZIP_REQUEST
+        pickerPackageId = packageId
         try {
             activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -330,6 +365,7 @@ internal class GameModManager(
         } catch (error: Exception) {
             picker = null
             pickerRequest = 0
+            pickerPackageId = null
             reply.failure(error)
         }
     }
@@ -338,6 +374,8 @@ internal class GameModManager(
         if (requestCode != PICK_ZIP_REQUEST && requestCode != PICK_LIBRARY_REQUEST) return false
         if (requestCode != pickerRequest) return true
         val reply = picker ?: return true
+        val packageId = pickerPackageId
+        pickerPackageId = null
         picker = null
         pickerRequest = 0
         val uri = data?.data
@@ -349,7 +387,9 @@ internal class GameModManager(
                     throw GameModException("library_permission_denied", "Read and write access to the mod folder is required")
                 }
                 GameModLibraryDirectoryPolicy.selectDocumentId(uri.authority.orEmpty(), DocumentsContract.getTreeDocumentId(uri))
-                activity.contentResolver.takePersistableUriPermission(uri, permissions)
+                activity.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
                 // Finish the previous root's journal before another same-identity default
                 // can be opened. Rebind a recovered Documents grant to the old root first.
                 documentStore?.let { previous ->
@@ -379,13 +419,15 @@ internal class GameModManager(
             return true
         }
         runIo(reply, progressOperation = "import") {
-            requireLibrary()
+            val library = requireLibrary()
             val resolver = activity.contentResolver
             val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0)?.take(240) else null
             } ?: "cache.zip"
             progress.startPackage("read", name, 0, 1)
-            resolver.openInputStream(uri)?.use { preflight(it, name) }
+            resolver.openInputStream(uri)?.use {
+                if (packageId == null) preflight(it, name) else library.preflightUpdate(it, name, packageId)
+            }
                 ?: throw GameModException("archive_unreadable", "Unable to read selected archive")
         }
         return true
@@ -408,14 +450,23 @@ internal class GameModManager(
                                 (entry?.get("id") as? String)?.takeIf { entry["pendingRemoval"] == true }
                             }
                             // Every published setup must have a usable persistent backup destination.
-                            if (libraryPreferences.contains("treeUri")) requireLibrary()
+                            if (libraryPreferences.contains("treeUri") || repo.zipUpdates(published = false).isNotEmpty()) {
+                                requireLibrary().checkReadyToApply()
+                            }
                             prepared = repo.prepareApply()
                         }
                         val token = checkNotNull(prepared)
                         val coordinator = GameModApplyCoordinator(
                             applyConfig = {
-                                repo.publishApply(token)
+                                val fontsChanged = repo.publishApply(token)
                                 published = true
+                                // The game uses the same CSS font URLs for stock and local fonts.
+                                try {
+                                    if (fontsChanged) reloadBridge.clearMemoryCache()
+                                } catch (error: RuntimeException) {
+                                    rollbackRequested = true
+                                    throw error
+                                }
                                 onStateChanged()
                                 token
                             },
@@ -463,6 +514,8 @@ internal class GameModManager(
 
     fun intercept(url: String, method: String, headers: Map<String, String>): WebResourceResponse? {
         if (!url.contains(".kancolle-server.com")) return null
+        // This is a live Kanxy response. It does not depend on Yahagi's local library.
+        kanxyCoordinates.open(url, method)?.let { return it.toWebResourceResponse() }
         // Only the first startup request may wait for the independent native state load.
         val initialized = ready.await(5, TimeUnit.SECONDS) && !initializationFailed && !disposed
         val response = coordinateEndpoint.open(url, method)
@@ -475,6 +528,7 @@ internal class GameModManager(
         if (disposed) return
         disposed = true
         picker = null
+        pickerPackageId = null
         replies.toList().forEach { it.error("activity_destroyed", "The operation was cancelled") }
         scope.cancel()
         ready.countDown()

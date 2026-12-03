@@ -17,6 +17,8 @@ import java.util.zip.ZipOutputStream
 
 /** Applied configurations and synchronization journals share the private index budget. */
 internal const val GAME_MOD_LIBRARY_STATE_LIMIT = 64L * 1024 * 1024
+internal const val GAME_MOD_MEDIA_MARKER = ".nomedia"
+internal const val GAME_MOD_IMPORT_STAGING_PREFIX = ".yahagi-import-"
 
 /** A user-owned document tree. Paths are relative and never refer outside its root. */
 interface GameModLibraryStore {
@@ -26,10 +28,17 @@ interface GameModLibraryStore {
     fun openRead(relative: String): InputStream
     fun openWrite(relative: String): OutputStream
     fun createDirectory(relative: String)
+    fun createMediaMarker(packageDirectory: String) = openWrite("$packageDirectory/$GAME_MOD_MEDIA_MARKER").close()
     fun delete(relative: String): Boolean
     fun rename(from: String, to: String): Boolean
     /** Reuse provider lookups within one read pass; never across a source recheck. */
     fun <T> withReadSession(block: () -> T): T = block()
+}
+
+/** Optional fast creation for files in a new, app-created import staging directory. */
+internal interface GameModFreshTreeStore {
+    fun createFreshTree(relative: String)
+    fun openFreshFile(relative: String): OutputStream
 }
 
 data class GameModLibraryEntry(val name: String, val isDirectory: Boolean, val size: Long = 0, val modified: Long = 0)
@@ -57,6 +66,7 @@ class GameModLibrary @JvmOverloads constructor(
     init {
         if (!workspace.isDirectory && !workspace.mkdirs()) fail("storage_error", "无法创建魔改库检查目录。")
         state = readState()
+        restoreMediaMarkers()
     }
 
     @Synchronized fun status(): Map<String, Any?> = linkedMapOf(
@@ -93,6 +103,10 @@ class GameModLibrary @JvmOverloads constructor(
             progress?.startPackage("read", entry.name, completedPackages, totalPackages)
             try {
                 safeEntryName(path)
+                if (path in state.retiredPaths) {
+                    items.add(item(null, entry.name, path, "duplicate", null, "此目录属于已替换的旧版本，已保留其文件。"))
+                    return@forEach
+                }
                 val marker = readMarker(path)
                 val markerHash = markerHash(path)
                 val located = state.packages.firstOrNull { it.path == path }
@@ -112,7 +126,8 @@ class GameModLibrary @JvmOverloads constructor(
                 }
                 val local = File(directory, "${itemNumber++}").apply { mkdirs() }
                 val tree = File(local, "tree").apply { mkdirs() }
-                val hash = copyTree(path, tree)
+                val previousHash = previous?.contentHash ?: marker?.contentHash
+                val (hash, unchanged) = copyTree(path, tree, previousHash)
                 if (hashTree(path) != hash) fail("library_changed", "扫描期间文件发生变化，请复制完成后重试。")
                 if (markerHash(path) != markerHash) fail("library_changed", "扫描期间魔改包标记发生变化，请重新扫描。")
                 val archive = File(local, "package.zip")
@@ -122,8 +137,7 @@ class GameModLibrary @JvmOverloads constructor(
                 val record = PackageRecord(id, marker?.name ?: previous?.name ?: entry.name, path, hash,
                     marker?.sourceZip ?: previous?.sourceZip, marker?.sourceHash ?: previous?.sourceHash,
                     sourceConsumed = marker?.sourceConsumed == true || previous?.sourceConsumed == true)
-                val kind = if ((previous?.contentHash ?: marker?.contentHash) == hash) "unchanged"
-                    else if (previous != null || marker != null) "updated" else "new"
+                val kind = if (unchanged) "unchanged" else if (previousHash != null) "updated" else "new"
                 val row = item(id, record.name, path, kind, hash).apply {
                     put("resourceCount", checked.resourceCount); put("supportedCount", checked.supportedCount)
                 }
@@ -163,7 +177,7 @@ class GameModLibrary @JvmOverloads constructor(
                     discovered[previous.id]?.let { archives.add(SourceArchive(it.record.id, path, sourceHash, it.record.contentHash)) }
                     return@forEach
                 }
-                val checked = validate(archive, entry.name.removeSuffixIgnoreCase(".zip"), File(local, "validate"))
+                val checked = validate(archive, entry.name.removeSuffixIgnoreCase(".zip"), File(local, "validate"), externalZip = true)
                 val tree = File(local, "tree").apply { mkdirs() }
                 extractValidated(archive, tree)
                 val hash = localHash(tree)
@@ -221,19 +235,21 @@ class GameModLibrary @JvmOverloads constructor(
     }
 
     /** Recheck before accepting: a preview never gives permission to use subsequently changed files. */
-    @Synchronized fun acceptScan(token: String): List<GameModLibraryCandidate> {
+    @Synchronized fun acceptScan(token: String, skippedIds: Set<String> = emptySet()): List<GameModLibraryCandidate> {
         val preview = scans[token] ?: fail("invalid_token", "扫描预览已失效，请重新扫描。")
-        preview.prepared.forEachIndexed { index, candidate ->
-            progress?.startPackage("read", candidate.record.name, index, preview.prepared.size)
+        val prepared = preview.prepared.filterNot { it.record.id in skippedIds }
+        prepared.forEachIndexed { index, candidate ->
+            progress?.startPackage("read", candidate.record.name, index, prepared.size)
             val current = if (candidate.zip) hashFile(candidate.sourcePath, MAX_ARCHIVE) else hashTree(candidate.sourcePath)
             if (current != candidate.sourceHash) fail("library_changed", "预览后魔改文件发生变化，请重新扫描。")
             if (candidate.zip) candidate.replaced?.let(::verifyReplacement)
             progress?.update(completedPackages = index + 1)
         }
         val results = mutableListOf<GameModLibraryCandidate>()
-        preview.prepared.forEachIndexed { index, candidate ->
-            progress?.startPackage("save", candidate.record.name, index, preview.prepared.size)
+        prepared.forEachIndexed { index, candidate ->
+            progress?.startPackage("save", candidate.record.name, index, prepared.size)
             val record = if (candidate.zip) saveTree(candidate.record, candidate.tree, candidate.replaced) else {
+                ensureMediaMarker(candidate.record.path)
                 writeMarker(candidate.record)
                 updateRecord(candidate.record)
                 candidate.record
@@ -250,9 +266,9 @@ class GameModLibrary @JvmOverloads constructor(
     }
 
     /** Only after the complete repository import succeeds; previews and failed imports keep their ZIPs. */
-    @Synchronized fun completeScan(token: String): List<String> {
+    @Synchronized fun completeScan(token: String, skippedIds: Set<String> = emptySet()): List<String> {
         val preview = scans[token] ?: fail("invalid_token", "扫描预览已失效，请重新扫描。")
-        return preview.archives.mapNotNull { source ->
+        return preview.archives.filterNot { it.id in skippedIds }.mapNotNull { source ->
             try {
                 val path = safe(source.path)
                 if (path.contains('/') || !path.endsWith(".zip", true)) fail("unsafe_path", "来源 ZIP 必须位于魔改库根目录。")
@@ -277,15 +293,62 @@ class GameModLibrary @JvmOverloads constructor(
         requireUuid(id)
         if (sourceZip != null && (safe(sourceZip).contains('/') || !sourceZip.endsWith(".zip", true))) fail("unsafe_path", "来源 ZIP 必须位于魔改库根目录。")
         if (sourceHash != null && !HASH.matches(sourceHash)) fail("invalid_config", "来源 ZIP 指纹无效。")
+        val previous = state.packages.firstOrNull { it.id == id }
+        val record = PackageRecord(id, name.trim().take(160).ifEmpty { "魔改包" }, previous?.path ?: "", "",
+            sourceZip, sourceHash)
+        return savePackageTree(record, directory).toMap()
+    }
+
+    @Synchronized internal fun verifyPackageUpdate(id: String, expectedFingerprint: String) {
+        checkedUpdateSource(id, expectedFingerprint)
+    }
+
+    @Synchronized internal fun publishPackageUpdate(id: String, name: String, originalFingerprint: String, fingerprint: String, directory: File) {
+        // Retrying after the new index was written must verify the published bytes before concluding.
+        val indexed = state.packages.firstOrNull { it.id == id && it.contentHash in setOf(originalFingerprint, fingerprint) }
+            ?: fail("library_changed", "魔改库中的原始包已发生变化，请重新扫描后再更新。")
+        val snapshot = runCatching { checkedUpdateSource(id, indexed.contentHash) }.getOrNull()
+        if (indexed.contentHash == fingerprint && snapshot != null) return
+        val replacement = indexed.copy(name = name, contentHash = fingerprint, sourceConsumed = indexed.sourceZip != null)
+        if (snapshot != null) {
+            try {
+                savePackageTree(replacement, directory, snapshot, retiredPath = indexed.path)
+                return
+            } catch (changed: GameModException) {
+                if (changed.code != "library_changed") throw changed
+            }
+        }
+        // The runtime already published this revision. Preserve any intervening public edits
+        // in place and index a separate verified copy so scans cannot revive the old folder.
+        savePackageTree(replacement, directory, retiredPath = indexed.path, preservePrevious = true)
+    }
+
+    private fun checkedUpdateSource(id: String, expectedFingerprint: String): TreeSnapshot {
+        val previous = state.packages.firstOrNull { it.id == id }
+        if (previous == null || previous.contentHash != expectedFingerprint) {
+            fail("library_changed", "魔改库中的原始包已发生变化，请重新扫描后再更新。")
+        }
+        val snapshot = store.withReadSession {
+            if (exists(previous.path) && readMarker(previous.path)?.id == id) {
+                TreeSnapshot(previous.path, expectedFingerprint, markerHash(previous.path))
+            } else fail("library_changed", "魔改库中的原始包已发生变化，请重新扫描后再更新。")
+        }
+        verifyReplacement(snapshot)
+        return snapshot
+    }
+
+    private fun savePackageTree(
+        record: PackageRecord, directory: File, replaced: TreeSnapshot? = null, retiredPath: String? = null,
+        preservePrevious: Boolean = false,
+    ): PackageRecord {
         val local = stage("save")
         try {
             val archive = File(local, "check.zip")
             zipTree(directory, archive)
-            validate(archive, name, File(local, "validate"))
+            validate(archive, record.name, File(local, "validate"))
             val hash = localHash(directory)
-            val previous = state.packages.firstOrNull { it.id == id }
-            val record = saveTree(PackageRecord(id, name.trim().take(160).ifEmpty { "魔改包" }, previous?.path ?: "", hash, sourceZip, sourceHash), directory)
-            return record.toMap()
+            if (record.contentHash.isNotEmpty() && hash != record.contentHash) fail("storage_error", "待应用的魔改文件发生变化，无法备份。")
+            return saveTree(record.copy(contentHash = hash), directory, replaced, retiredPath, preservePrevious)
         } finally { local.deleteRecursively() }
     }
 
@@ -334,21 +397,28 @@ class GameModLibrary @JvmOverloads constructor(
         return failures.distinct()
     }
 
-    private fun saveTree(record: PackageRecord, tree: File, replaced: TreeSnapshot? = null): PackageRecord {
+    private fun saveTree(
+        record: PackageRecord, tree: File, replaced: TreeSnapshot? = null, retiredPath: String? = null,
+        preservePrevious: Boolean = false,
+    ): PackageRecord {
         replaced?.let(::verifyReplacement)
         val previous = state.packages.firstOrNull { it.id == record.id }
         val ownsPrevious = previous != null && exists(previous.path) && runCatching { readMarker(previous.path)?.id == previous.id }.getOrDefault(false)
-        if (replaced == null && previous != null && ownsPrevious && previous.contentHash == record.contentHash && hashTree(previous.path) == record.contentHash) {
+        if (replaced == null && retiredPath == null && previous != null && ownsPrevious &&
+            previous.contentHash == record.contentHash && hashTree(previous.path) == record.contentHash) {
+            ensureMediaMarker(previous.path)
             val same = record.copy(path = previous.path); writeMarker(same); updateRecord(same); return same
         }
         val safeName = record.name.replace(Regex("[\\\\/:*?%#\"<>|\\p{Cntrl}]"), "_").trim().take(64).ifEmpty { "魔改包" }
         var destination = "$safeName-${record.id.take(8)}-${record.contentHash.take(8)}"
         if (exists(destination)) destination += "-${UUID.randomUUID().toString().take(8)}"
-        val temporary = ".yahagi-import-${UUID.randomUUID()}"
-        store.createDirectory(temporary)
+        val temporary = "$GAME_MOD_IMPORT_STAGING_PREFIX${UUID.randomUUID()}"
+        val freshStore = store as? GameModFreshTreeStore
+        if (freshStore == null) store.createDirectory(temporary) else freshStore.createFreshTree(temporary)
         var incompleteDestination: String? = null
         try {
-            copyLocalToStore(tree, temporary)
+            store.createMediaMarker(temporary)
+            copyLocalToStore(tree, temporary, freshStore)
             val staged = record.copy(path = temporary)
             if (hashTree(temporary) != record.contentHash) fail("storage_error", "魔改库写入校验失败。")
             writeMarker(staged)
@@ -359,6 +429,7 @@ class GameModLibrary @JvmOverloads constructor(
                 // An unsupported marker version keeps a failed partial copy unimportable,
                 // even when the provider also refuses cleanup or the process is interrupted.
                 writeMarker(record.copy(path = destination, schemaVersion = 0))
+                store.createMediaMarker(destination)
                 copyLocalToStore(tree, destination)
                 if (hashTree(destination) != record.contentHash) fail("storage_error", "魔改库写入校验失败。")
                 writeMarker(record.copy(path = destination))
@@ -369,7 +440,7 @@ class GameModLibrary @JvmOverloads constructor(
             writeMarker(saved) // A renamed marker must describe its final location.
             replaced?.let(::verifyReplacement)
             val beforeUpdate = state
-            updateRecord(saved)
+            updateRecord(saved, retiredPath)
             // Publishing/index IO can yield to an editor or document provider. This
             // includes markerless trees and directories that were absent at preview.
             if (replaced != null) {
@@ -384,7 +455,7 @@ class GameModLibrary @JvmOverloads constructor(
                     throw changed
                 }
             }
-            if (ownsPrevious && previous.path != saved.path) {
+            if (!preservePrevious && ownsPrevious && previous.path != saved.path) {
                 if (replaced != null || readMarker(previous.path)?.id == previous.id) store.delete(previous.path)
             }
             return saved
@@ -411,26 +482,48 @@ class GameModLibrary @JvmOverloads constructor(
 
     private fun discardIncompleteTree(path: String) {
         runCatching {
-            // Recursive provider deletes may remove the marker before a locked resource.
-            // Keep that guard until every resource has been removed successfully.
-            for (entry in store.list(path).filter { it.name != MARKER }) {
+            // Keep the import guard and media marker in place while resources remain.
+            val markers = setOf(MARKER, GAME_MOD_MEDIA_MARKER)
+            for (entry in store.list(path).filterNot { it.name in markers }) {
                 if (!store.delete("$path/${safe(entry.name)}")) return@runCatching
             }
-            if (store.list(path).all { it.name == MARKER }) store.delete(path)
+            if (store.list(path).all { it.name in markers }) store.delete(path)
         }
     }
 
-    private fun updateRecord(record: PackageRecord) {
+    private fun updateRecord(record: PackageRecord, retiredPath: String? = null) {
         saveState(state.copy(packages = state.packages.filterNot { it.id == record.id } + record,
-            tombstones = state.tombstones.filterNot { it.id == record.id }))
+            tombstones = state.tombstones.filterNot { it.id == record.id },
+            retiredPaths = (state.retiredPaths - record.path) + listOfNotNull(retiredPath)))
     }
 
     private fun writeMarker(record: PackageRecord) {
         writeBytes("${safe(record.path)}/$MARKER", gson.toJson(recordMetadata(record)).toByteArray(Charsets.UTF_8))
     }
 
-    private fun readMarker(directory: String): PackageRecord? {
-        val entry = store.list(directory).firstOrNull { it.name == MARKER } ?: return null
+    private fun ensureMediaMarker(path: String) {
+        if (store.list(path).none { it.isMediaMarker() }) store.createMediaMarker(path)
+    }
+
+    private fun restoreMediaMarkers() = store.withReadSession {
+        for (record in state.packages) {
+            try {
+                val path = safeEntryName(record.path)
+                val entries = store.list(path)
+                // Only touch an existing package whose own marker agrees with the index.
+                if (entries.none { it.isMediaMarker() } && readMarker(path, entries)?.id == record.id) {
+                    store.createMediaMarker(path)
+                }
+            } catch (_: Exception) {
+                // A missing or inaccessible package must not block the rest of the library.
+            }
+        }
+    }
+
+    private fun GameModLibraryEntry.isMediaMarker() = name == GAME_MOD_MEDIA_MARKER && !isDirectory
+
+    private fun readMarker(directory: String, entries: List<GameModLibraryEntry> = store.list(directory)): PackageRecord? {
+        val entry = entries.firstOrNull { it.name == MARKER } ?: return null
         if (entry.isDirectory || entry.size > MAX_METADATA) fail("library_metadata_invalid", "魔改包标记文件无效。")
         try {
             val value = readRecordMetadata(JsonParser.parseString(readText("$directory/$MARKER")).asJsonObject, optionalVersion = false)
@@ -492,12 +585,13 @@ class GameModLibrary @JvmOverloads constructor(
             "id" to tombstone.id, "path" to tombstone.path, "sourceZip" to tombstone.sourceZip,
             "sourceHash" to tombstone.sourceHash, "cleaned" to tombstone.cleaned,
         ) }))
+        if (value.retiredPaths.isNotEmpty()) add("retiredPaths", gson.toJsonTree(value.retiredPaths))
     }
 
     private fun readStateMetadata(payload: JsonObject): LibraryState {
         val aliases = mapOf("packages" to "a", "applied" to "b", "tombstones" to "c")
         val legacy = aliases.values.any(payload::has)
-        val fields = metadataFields(payload, aliases, setOf("schemaVersion"))
+        val fields = metadataFields(payload, aliases, setOf("schemaVersion", "retiredPaths"))
         // beta3 optimized this constant field away. The verified envelope still declares v1.
         if (legacy) fields.addProperty("schemaVersion", 1)
         metadataVersion(fields)
@@ -505,6 +599,13 @@ class GameModLibrary @JvmOverloads constructor(
             ?: fail("library_metadata_invalid", "魔改库包列表无效。")
         val tombstones = fields["tombstones"]?.takeIf { it.isJsonArray }?.asJsonArray
             ?: fail("library_metadata_invalid", "魔改库删除记录无效。")
+        val retiredPaths = fields["retiredPaths"]?.let { paths ->
+            if (!paths.isJsonArray) fail("library_metadata_invalid", "魔改库旧目录记录无效。")
+            paths.asJsonArray.map { path ->
+                if (!path.isJsonPrimitive || !path.asJsonPrimitive.isString) fail("library_metadata_invalid", "魔改库旧目录记录无效。")
+                safeEntryName(path.asString)
+            }.toSet()
+        }.orEmpty()
         @Suppress("UNCHECKED_CAST")
         val applied = fields["applied"]?.takeUnless { it.isJsonNull }?.let {
             if (!it.isJsonObject) fail("library_metadata_invalid", "已保存搭配无效。")
@@ -512,7 +613,7 @@ class GameModLibrary @JvmOverloads constructor(
             gson.fromJson(it, Map::class.java) as Map<String, Any?>
         }
         return LibraryState(packages = packages.map { readRecordMetadata(it.asJsonObject) },
-            applied = applied, tombstones = tombstones.map { readTombstoneMetadata(it.asJsonObject) })
+            applied = applied, tombstones = tombstones.map { readTombstoneMetadata(it.asJsonObject) }, retiredPaths = retiredPaths)
     }
 
     private fun readRecordMetadata(value: JsonObject, optionalVersion: Boolean = true): PackageRecord {
@@ -574,8 +675,10 @@ class GameModLibrary @JvmOverloads constructor(
         if (!HASH.matches(it)) fail("library_metadata_invalid", "魔改包来源校验无效。")
     }
 
-    private fun copyTree(path: String, destination: File): String = store.withReadSession {
-        val files = treeFiles(path)
+    private fun copyTree(path: String, destination: File, previousHash: String?): Pair<String, Boolean> = store.withReadSession {
+        val mediaMarkers = if (previousHash != null) mutableListOf<String>() else null
+        val files = treeFiles(path, mediaMarkers)
+        val legacyDigests = if (!mediaMarkers.isNullOrEmpty()) mutableMapOf<String, ByteArray>() else null
         val digest = MessageDigest.getInstance("SHA-256")
         var total = 0L
         progress?.files(0, files.size, null, 0, null)
@@ -591,11 +694,49 @@ class GameModLibrary @JvmOverloads constructor(
                 }; total += size
                 if (total > MAX_TREE) fail("quota_exceeded", "魔改包总大小不能超过 1 GiB。")
             } }
-            digest.update(fileDigest.digest())
+            val bytes = fileDigest.digest()
+            legacyDigests?.put(relative, bytes)
+            digest.update(bytes)
             digest.update(0)
             progress?.files(index + 1, files.size, relative, total, null)
         }
-        hex(digest.digest())
+        val hash = hex(digest.digest())
+        val unchanged = hash == previousHash || previousHash != null && legacyDigests != null &&
+            matchesLegacyMediaHash(path, previousHash, mediaMarkers.orEmpty(), legacyDigests, total)
+        hash to unchanged
+    }
+
+    private fun matchesLegacyMediaHash(
+        path: String, previousHash: String, mediaMarkers: List<String>, fileDigests: MutableMap<String, ByteArray>,
+        contentBytes: Long,
+    ): Boolean {
+        try {
+            var total = contentBytes
+            for (relative in mediaMarkers) {
+                val digest = MessageDigest.getInstance("SHA-256")
+                store.openRead("$path/$relative").use { total += copyDigest(it, null, digest, MAX_FILE) }
+                if (total > MAX_TREE) return false
+                fileDigests[relative] = digest.digest()
+            }
+            val ordered = fileDigests.toSortedMap()
+            fun fingerprint(includeRootMarker: Boolean): String {
+                val digest = MessageDigest.getInstance("SHA-256")
+                ordered.forEach { (relative, bytes) ->
+                    if (includeRootMarker || relative != GAME_MOD_MEDIA_MARKER) {
+                        digestName(digest, relative)
+                        digest.update(bytes)
+                        digest.update(0)
+                    }
+                }
+                return hex(digest.digest())
+            }
+            // A restored root marker may be new even when nested markers were present in the old tree.
+            return fingerprint(includeRootMarker = true) == previousHash ||
+                GAME_MOD_MEDIA_MARKER in fileDigests && mediaMarkers.size > 1 && fingerprint(includeRootMarker = false) == previousHash
+        } catch (_: Exception) {
+            // Excluded media markers cannot make a package unreadable.
+            return false
+        }
     }
 
     private fun hashTree(path: String): String = store.withReadSession {
@@ -619,12 +760,14 @@ class GameModLibrary @JvmOverloads constructor(
         hex(digest.digest())
     }
 
-    private fun treeFiles(path: String): List<String> {
+    private fun treeFiles(path: String, mediaMarkers: MutableList<String>? = null): List<String> {
         val files = mutableListOf<String>()
         var count = 0
         fun walk(directory: String, prefix: String, depth: Int) {
             if (depth > 64) fail("quota_exceeded", "魔改目录层级过多。")
-            val entries = store.list(directory)
+            val entries = store.list(directory).filterNot { entry ->
+                entry.isMediaMarker().also { if (it) mediaMarkers?.add(prefix + entry.name) }
+            }
             count += entries.size
             if (count > MAX_ENTRIES) fail("quota_exceeded", "魔改目录条目数量不能超过 20000。")
             if (entries.map { it.name }.distinct().size != entries.size) fail("duplicate_resource", "魔改目录含同名文件。")
@@ -651,7 +794,7 @@ class GameModLibrary @JvmOverloads constructor(
         var total = 0L
         fun visit(path: String, depth: Int) {
             if (depth > 64) fail("quota_exceeded", "魔改目录层级过多。")
-            val entries = fileStore.list(path).sortedBy { it.name }
+            val entries = fileStore.list(path).filterNot { it.isMediaMarker() }.sortedBy { it.name }
             count += entries.size
             if (count > MAX_ENTRIES) fail("quota_exceeded", "魔改目录条目数量不能超过 20000。")
             entries.forEach { entry ->
@@ -705,33 +848,44 @@ class GameModLibrary @JvmOverloads constructor(
         if (archive.length() > GAME_MOD_LIBRARY_ARCHIVE_LIMIT) fail("quota_exceeded", "魔改库内部检查文件超过限额。")
     }
 
-    private fun validate(archive: File, name: String, directory: File): ArchiveResult {
+    private fun validate(archive: File, name: String, directory: File, externalZip: Boolean = false): ArchiveResult {
         progress?.update(phase = "validate")
-        val result = archive.inputStream().use { GameModArchive(progress).unpackLibrary(it, "$name.zip", directory) }
+        val result = archive.inputStream().use {
+            val reader = GameModArchive(progress)
+            if (externalZip) reader.unpack(it, "$name.zip", directory) else reader.unpackLibrary(it, "$name.zip", directory)
+        }
         if (result.resources.none { it.supported }) fail("unsupported_archive", "未找到受支持的游戏资源，请保留 kcs/kcs2 文件夹结构。")
         return result
     }
 
     private fun extractValidated(archive: File, tree: File) {
         var total = 0L
-        ZipFile(archive).use { zip ->
-            val entries = zip.entries()
-            while (entries.hasMoreElements()) {
-                val entry = entries.nextElement()
-                if (entry.isDirectory) continue
-                var path = entry.name.replace('\\', '/').split('/').filter { it.isNotEmpty() }
-                if (path.firstOrNull() == "cache") path = path.drop(1)
-                val normalized = safe(path.joinToString("/").replace(Regex("\\.hack\\.([A-Za-z0-9]+)$"), ".$1"))
+        ZipFile(archive, GameModArchive.selectCharset(archive)).use { zip ->
+            val allEntries = zip.entries().asSequence().filterNot { it.name.replace('\\', '/').endsWith('/') }.toList()
+            val wrapper = GameModArchive.detectWrapperDirectory(allEntries.asSequence().map { it.name })
+            val hackTargets = allEntries.mapNotNullTo(mutableSetOf()) { entry ->
+                val parsed = GameModArchive.parseEntryPath(entry.name, wrapper)
+                if (parsed.isHack && parsed.normalizedPath.endsWith(".png", ignoreCase = true)) parsed.strippedRaw.replace(GameModArchive.HACK_SUFFIX, ".$1") else null
+            }
+            for (entry in allEntries) {
+                val parsed = GameModArchive.parseEntryPath(entry.name, wrapper)
+                if (!parsed.isHack && parsed.strippedRaw in hackTargets) continue
+                val normalized = safe(parsed.normalizedPath)
+                if (normalized.substringAfterLast('/') == GAME_MOD_MEDIA_MARKER) continue
                 if (normalized == MARKER) fail("unsafe_path", "ZIP 不能覆盖魔改包标记。")
                 val destination = File(tree, normalized).apply { parentFile?.mkdirs() }
                 zip.getInputStream(entry).use { source -> destination.outputStream().use { total += copyDigest(source, it, null, MAX_FILE) } }
                 if (total > MAX_TREE) fail("quota_exceeded", "魔改包总大小不能超过 1 GiB。")
+                if (normalized.endsWith(".png", ignoreCase = true)) {
+                    GameModPng.validateImport(destination)
+                }
             }
         }
     }
 
-    private fun copyLocalToStore(tree: File, destination: String) {
+    private fun copyLocalToStore(tree: File, destination: String, freshStore: GameModFreshTreeStore? = null) {
         val files = localFiles(tree)
+        val preparedParents = mutableSetOf<String>()
         var total = 0L
         progress?.update(phase = "save")
         progress?.files(0, files.size, null, 0, null)
@@ -739,13 +893,17 @@ class GameModLibrary @JvmOverloads constructor(
             val relative = file.relativeTo(tree).invariantSeparatorsPath
             progress?.files(index, files.size, relative, total, null)
             val parent = relative.substringBeforeLast('/', "")
-            if (parent.isNotEmpty()) store.createDirectory("$destination/$parent")
+            if (parent.isNotEmpty() && preparedParents.add(parent)) store.createDirectory("$destination/$parent")
             val before = total
-            file.inputStream().use { source -> store.openWrite("$destination/$relative").use { output ->
-                total += copyDigest(source, output, null, MAX_FILE) { bytes ->
-                    progress?.files(index, files.size, relative, before + bytes, null)
+            val target = "$destination/$relative"
+            file.inputStream().use { source ->
+                val output = freshStore?.openFreshFile(target) ?: store.openWrite(target)
+                output.use {
+                    total += copyDigest(source, it, null, MAX_FILE) { bytes ->
+                        progress?.files(index, files.size, relative, before + bytes, null)
+                    }
                 }
-            } }
+            }
             if (total > MAX_TREE) fail("quota_exceeded", "魔改包总大小不能超过 1 GiB。")
             progress?.files(index + 1, files.size, relative, total, null)
         }
@@ -774,7 +932,10 @@ class GameModLibrary @JvmOverloads constructor(
         "error" to error, "reason" to error,
     )
 
-    private data class LibraryState(val schemaVersion: Int = 1, val packages: List<PackageRecord> = emptyList(), val applied: Map<String, Any?>? = null, val tombstones: List<Tombstone> = emptyList())
+    private data class LibraryState(
+        val schemaVersion: Int = 1, val packages: List<PackageRecord> = emptyList(), val applied: Map<String, Any?>? = null,
+        val tombstones: List<Tombstone> = emptyList(), val retiredPaths: Set<String> = emptySet(),
+    )
     private data class PackageRecord(val id: String, val name: String, val path: String, val contentHash: String, val sourceZip: String? = null, val sourceHash: String? = null, val schemaVersion: Int = 1, val sourceConsumed: Boolean = false) {
         fun toMap(): Map<String, Any?> = linkedMapOf("id" to id, "name" to name, "path" to path, "contentHash" to contentHash, "sourceZip" to sourceZip, "sourceHash" to sourceHash)
     }
@@ -794,7 +955,7 @@ class GameModLibrary @JvmOverloads constructor(
         const val MARKER = ".yahagi-package.json"
         val STATE_FILES = listOf("library.json", ".yahagi-library-backup.json")
         val HASH = Regex("[0-9a-f]{64}")
-        const val MAX_ARCHIVE = 256L * 1024 * 1024
+        const val MAX_ARCHIVE = GameModArchive.MAX_STATIC_ARCHIVE_BYTES
         const val MAX_FILE = 64L * 1024 * 1024
         const val MAX_TREE = 1024L * 1024 * 1024
         const val MAX_METADATA = 4L * 1024 * 1024

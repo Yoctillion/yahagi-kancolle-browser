@@ -6,11 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/l10n/app_localizations.dart';
+import 'package:yahagi_kancolle_browser/main.dart' show buildBackupRecoveryApp;
 import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/backup/record_backup.dart';
 import 'package:yahagi_kancolle_browser/src/bridge/captured_api_event.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
+import 'package:yahagi_kancolle_browser/src/localization/record_backup_strings.dart';
 import 'package:yahagi_kancolle_browser/src/logbook/logbook_database.dart';
+import 'package:yahagi_kancolle_browser/src/logbook/logbook_experience_record.dart';
 import 'package:yahagi_kancolle_browser/src/settings/record_backup_section.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/composition_record_snapshot.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/composition_record_store.dart';
@@ -246,6 +249,93 @@ class _MigratingDocumentPort implements BackupDocumentPort {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('cold-start backup recovery uses the saved or system language', (
+    tester,
+  ) async {
+    final session = AccountSession(initialMemberId: 1001);
+    final service = RecordBackupService(
+      session: session,
+      port: _MemoryDocumentPort(),
+    );
+    addTearDown(session.dispose);
+    addTearDown(service.dispose);
+    final platform = tester.binding.platformDispatcher;
+    addTearDown(platform.clearLocaleTestValue);
+    addTearDown(platform.clearLocalesTestValue);
+    const hant = Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant');
+    const error = FormatException('Backup checksum mismatch');
+    for (final (saved, system, expected) in const [
+      ('ja', Locale('en'), Locale('ja')),
+      ('zh_Hant', Locale('ja'), hant),
+      (null, Locale('ko'), Locale('ko')),
+      (null, Locale('zh', 'HK'), hant),
+      (null, Locale('fr'), Locale('zh')),
+    ]) {
+      platform.localeTestValue = system;
+      platform.localesTestValue = [system];
+      await tester.pumpWidget(
+        buildBackupRecoveryApp(
+          localeCode: saved,
+          service: service,
+          initialError: error,
+          onRecovered: () {},
+        ),
+      );
+      await tester.pumpAndSettle();
+      final context = tester.element(find.byType(Scaffold));
+      expect(Localizations.localeOf(context), expected);
+      expect(AppLocalizations.of(context), isNotNull);
+      final strings = RecordBackupStrings(expected);
+      expect(find.text(strings.recoveryPending), findsOneWidget);
+      expect(find.text(strings.errorMessage(error)), findsOneWidget);
+    }
+  });
+
+  test('backup errors use the selected language and keep external details', () {
+    const checksumError = FormatException('Backup checksum mismatch');
+    final directoryError = PlatformException(
+      code: 'invalid_backup_directory',
+      message: '请选择本机文档文件夹或其子文件夹',
+    );
+    for (final (locale, folder, checksum) in const [
+      (Locale('zh'), '请选择本机文档文件夹或其子文件夹', '备份校验和不匹配'),
+      (
+        Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+        '請選擇本機的文件資料夾或其子資料夾',
+        '備份校驗碼不符',
+      ),
+      (
+        Locale('ja'),
+        '端末のドキュメントフォルダーか、その中のフォルダーを選択してください',
+        'バックアップのチェックサムが一致しません',
+      ),
+      (Locale('ko'), '기기의 문서 폴더나 그 하위 폴더를 선택하세요', '백업 체크섬이 일치하지 않습니다'),
+      (
+        Locale('en'),
+        'Select the Documents folder on this device or one of its subfolders',
+        'Backup checksum mismatch',
+      ),
+    ]) {
+      final strings = RecordBackupStrings(locale);
+      expect(strings.errorMessage(directoryError), folder);
+      expect(strings.errorMessage(checksumError), checksum);
+      expect(strings.syncFailed(checksumError.toString()), contains(checksum));
+      expect(
+        strings.clearFailed(StateError('Game account changed')),
+        contains(strings.accountChanged),
+      );
+    }
+    const ja = RecordBackupStrings(Locale('ja'));
+    final denied = PlatformException(
+      code: 'invalid_backup_directory',
+      message: 'Permission denied',
+      details: '/Documents/logs',
+    );
+    expect(ja.errorMessage(denied), denied.toString());
+    final unknown = StateError('External document data');
+    expect(ja.errorMessage(unknown), unknown.toString());
+    expect(ja.syncFailed(unknown.toString()), contains(unknown.toString()));
+  });
   test('import decoding yields the event loop before completing', () async {
     SharedPreferences.setMockInitialValues({});
     final root = await Directory.systemTemp.createTemp('yahagi-worker-import-');
@@ -503,6 +593,126 @@ void main() {
     expect(name, endsWith('.yhb'));
     expect(port.lastExportBytes, port.live[owner]);
     expect(BackupArchive.decode(port.lastExportBytes!).memberId, owner);
+  });
+
+  for (final saveLocally in [false, true]) {
+    test(
+      'manual ${saveLocally ? 'save' : 'share'} snapshot includes pending experience',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        const owner = 914003;
+        final root = await Directory.systemTemp.createTemp(
+          'yahagi-manual-exp-',
+        );
+        final db = await LogbookDatabase.openForTesting();
+        final session = AccountSession(initialMemberId: owner);
+        final port = _MemoryDocumentPort();
+        final entered = Completer<void>();
+        final release = Completer<void>();
+        final record = LogbookExperienceRecord(
+          eventKey: 'completed-practice',
+          completedAt: DateTime.utc(2026, 11, 7),
+          isPractice: true,
+          mapAreaId: 0,
+          mapInfoNo: 0,
+          deckId: 1,
+          battles: 1,
+          ships: const [
+            LogbookExperienceShip(
+              ownedShipId: 123,
+              masterShipId: 1,
+              name: 'Yahagi',
+              fleetId: 1,
+              experience: 504,
+            ),
+          ],
+        );
+        final service = RecordBackupService(
+          enabledStore: _EnabledStore(),
+          session: session,
+          port: port,
+          compositionStore: FileCompositionRecordStore(
+            rootDirectory: () async => root,
+          ),
+          databaseFor: (_) => db,
+          installationId: 'manual-exp-test',
+          beforeManualSnapshot: () async {
+            entered.complete();
+            await release.future;
+            await db.insertExperienceRecord(record);
+          },
+        );
+        addTearDown(() async {
+          service.dispose();
+          session.dispose();
+          await db.close();
+          await root.delete(recursive: true);
+        });
+
+        final Future<Object> exported = saveLocally
+            ? service.saveExport()
+            : service.export();
+        try {
+          expect(
+            await Future.any([
+              entered.future.then((_) => true),
+              exported.then((_) => false),
+            ]),
+            isTrue,
+          );
+          expect(port.pendingShareBytes, isNull);
+          expect(port.pendingSavedBytes, isNull);
+        } finally {
+          release.complete();
+        }
+
+        final result = await exported;
+        if (saveLocally) expect(result, isTrue);
+        final bytes = saveLocally ? port.lastSavedBytes : port.lastExportBytes;
+        final archive = BackupArchive.decode(bytes!);
+        expect(archive.memberId, owner);
+        final archived =
+            archive.tables[LogbookDatabase.experienceTable]!.single;
+        expect(
+          LogbookExperienceRecord.fromRow(archived).toRow(),
+          record.toRow(),
+        );
+      },
+    );
+  }
+
+  test('manual snapshot rejects an account switch while waiting', () async {
+    SharedPreferences.setMockInitialValues({});
+    const owner = 914003;
+    final root = await Directory.systemTemp.createTemp('yahagi-manual-scope-');
+    final db = await LogbookDatabase.openForTesting();
+    final session = AccountSession(initialMemberId: owner);
+    final port = _MemoryDocumentPort();
+    final service = RecordBackupService(
+      enabledStore: _EnabledStore(),
+      session: session,
+      port: port,
+      compositionStore: FileCompositionRecordStore(
+        rootDirectory: () async => root,
+      ),
+      databaseFor: (_) => db,
+      installationId: 'manual-scope-test',
+      beforeManualSnapshot: () async {
+        session.selectMember(owner + 1);
+      },
+    );
+    addTearDown(() async {
+      service.dispose();
+      session.dispose();
+      await db.close();
+      await root.delete(recursive: true);
+    });
+
+    await service.flush();
+    port.liveNames.remove(owner);
+    await expectLater(service.export(), throwsStateError);
+    expect(port.liveNames, isNot(contains(owner)));
+    expect(port.lastExportName, isNull);
   });
 
   test(
@@ -1097,7 +1307,12 @@ void main() {
       expect(archive.memberId, 812345);
       expect(archive.writerId, 'fixture-writer');
       expect(archive.tables.keys.toSet(), LogbookDatabase.backupTables.toSet());
-      expect(BackupArchive.logbookArchiveSchema, 12);
+      expect(archive.tables[LogbookDatabase.experienceTable], isEmpty);
+      expect(BackupArchive.logbookArchiveSchema, 13);
+      final database = await LogbookDatabase.openForTesting();
+      addTearDown(database.close);
+      await database.restoreSnapshot(archive.tables);
+      expect(await database.getExperienceRecords(), isEmpty);
     },
   );
   test('Android live recovery validates pending before older copies', () async {
@@ -2437,6 +2652,68 @@ void main() {
     },
   );
 
+  for (final restoringWriter in ['A', 'C']) {
+    test(
+      'restore as $restoringWriter retains other database row identities',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        const owner = 903299;
+        final root = await Directory.systemTemp.createTemp(
+          'yahagi-writer-restore-',
+        );
+        final source = await LogbookDatabase.openForTesting(
+          path: '${root.path}${Platform.pathSeparator}source.db',
+        );
+        final restoredDb = await LogbookDatabase.openForTesting(
+          path: '${root.path}${Platform.pathSeparator}restored.db',
+        );
+        final session = AccountSession(initialMemberId: owner);
+        final port = _MemoryDocumentPort();
+        final service = RecordBackupService(
+          enabledStore: _EnabledStore(),
+          session: session,
+          port: port,
+          compositionStore: FileCompositionRecordStore(
+            rootDirectory: () async => root,
+          ),
+          databaseFor: (_) => restoredDb,
+          installationId: restoringWriter,
+        );
+        addTearDown(() async {
+          service.dispose();
+          session.dispose();
+          await source.close();
+          await restoredDb.close();
+          await root.delete(recursive: true);
+        });
+        await source.insertRetirementRecord(
+          timestamp: 1,
+          type: '解体',
+          shipType: '驱逐舰',
+          shipName: 'same event values',
+          level: 1,
+        );
+        final sourceTables = await source.backupSnapshot();
+        final archive =
+            BackupArchive(
+                  memberId: owner,
+                  tables: {
+                    for (final table in LogbookDatabase.backupTables) table: [],
+                  },
+                  compositions: [],
+                )
+                .merge(sourceTables, [], writerId: 'A')
+                .merge(sourceTables, [], writerId: 'B');
+        await service.restore(archive);
+        await service.sync();
+        final fromDisk = BackupArchive.decode(port.live[owner]!);
+        final returned = fromDisk.merge(sourceTables, [], writerId: 'B');
+        expect(returned.tables['retirement_logs'], hasLength(2));
+        expect((await restoredDb.getRetirementRecords()), hasLength(2));
+      },
+    );
+  }
+
   test('startup replays an interrupted restore before automatic sync', () async {
     const owner = 903216;
     final root = await Directory.systemTemp.createTemp('yahagi-journal-');
@@ -2668,6 +2945,7 @@ void main() {
   });
 
   test('committed restore is not replayed if journal deletion fails', () async {
+    SharedPreferences.setMockInitialValues({});
     const owner = 903217;
     final root = await Directory.systemTemp.createTemp('yahagi-commit-marker-');
     final sourceDb = await LogbookDatabase.openForTesting(

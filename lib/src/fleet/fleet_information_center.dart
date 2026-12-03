@@ -16,6 +16,8 @@ import 'equipment_display.dart';
 import 'equipment_type_icon.dart';
 import 'fleet_switcher_bar.dart';
 import 'fleet_line_of_sight_details.dart';
+import 'fleet_transport_details.dart';
+import 'fleet_transport_points.dart';
 import 'operation_status_views.dart';
 import 'ship_portrait.dart';
 import 'ship_repair_status.dart';
@@ -33,6 +35,7 @@ import '../improvement/improvement_planner_view.dart';
 import '../performance/second_tick_scope.dart';
 import '../settings/layout_settings_store.dart';
 import '../settings/battle_status_effect_settings.dart';
+import '../widgets/lazy_indexed_stack.dart';
 import 'expedition_summary_card.dart'
     show ExpeditionSummaryMode, ExpeditionModeSelector;
 import 'fleet_air_power_details.dart';
@@ -52,6 +55,7 @@ class FleetInformationCenter extends StatefulWidget {
     required this.controller,
     this.page = FleetInformationPage.fleet,
     this.initialFleetId,
+    this.initialShipId,
     this.showContextHeader = true,
     this.repairMode,
     this.onRepairModeChanged,
@@ -76,6 +80,7 @@ class FleetInformationCenter extends StatefulWidget {
   final GameStateController controller;
   final FleetInformationPage page;
   final int? initialFleetId;
+  final int? initialShipId;
   final bool showContextHeader;
   final RepairCenterMode? repairMode;
   final ValueChanged<RepairCenterMode>? onRepairModeChanged;
@@ -102,6 +107,8 @@ class FleetInformationCenter extends StatefulWidget {
 
 class _FleetInformationCenterState extends State<FleetInformationCenter> {
   late int _selectedFleetId = widget.initialFleetId ?? 1;
+  late final int _initialMemberId =
+      widget.controller.fleetDisplayState.memberId;
 
   @override
   void didUpdateWidget(FleetInformationCenter oldWidget) {
@@ -127,7 +134,12 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
               widget.moraleRecoveryTimerController!,
           ]),
           builder: (context, _) {
-            final state = widget.controller.state;
+            final state = widget.page == FleetInformationPage.fleet
+                ? widget.controller.fleetDisplayState
+                : widget.controller.state;
+            final initialShipId = state.memberId == _initialMemberId
+                ? widget.initialShipId
+                : null;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -140,9 +152,7 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
                     onExpeditionModeChanged: widget.onExpeditionModeChanged,
                   ),
                 if (!state.hasPortData &&
-                    !(widget.page == FleetInformationPage.construction &&
-                        widget.constructionMode ==
-                            ConstructionCenterMode.development))
+                    widget.page != FleetInformationPage.construction)
                   const Expanded(child: _WaitingState())
                 else
                   Expanded(
@@ -155,6 +165,7 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
                             widget.controller.nosakiSparkleStartedAt,
                         now: now,
                         selectedFleetId: _selectedFleetId,
+                        initialShipId: initialShipId,
                         damagePulseMode: widget.damagePulseMode,
                         moraleSparkleMode: widget.moraleSparkleMode,
                         onFleetSelected: (id) {
@@ -167,19 +178,25 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
                         onToggleMoraleMetricMode:
                             widget.onToggleMoraleMetricMode,
                       ),
-                      FleetInformationPage.expedition =>
-                        widget.expeditionMode == ExpeditionSummaryMode.check
-                            ? ExpeditionCheckPage(
-                                controller: widget.controller,
-                                showHeader: false,
-                                initialFleetId: _selectedFleetId,
-                                onFleetSelected: (fleetId) {
-                                  setState(() => _selectedFleetId = fleetId);
-                                  widget.onFleetSelected?.call(fleetId);
-                                },
-                                onBack: () {},
-                              )
-                            : ExpeditionStatusView(state: state),
+                      FleetInformationPage.expedition => LazyIndexedStack(
+                        index:
+                            (widget.expeditionMode ??
+                                    ExpeditionSummaryMode.summary)
+                                .index,
+                        children: [
+                          ExpeditionStatusView(state: state),
+                          ExpeditionCheckPage(
+                            controller: widget.controller,
+                            showHeader: false,
+                            initialFleetId: _selectedFleetId,
+                            onFleetSelected: (fleetId) {
+                              setState(() => _selectedFleetId = fleetId);
+                              widget.onFleetSelected?.call(fleetId);
+                            },
+                            onBack: () {},
+                          ),
+                        ],
+                      ),
                       FleetInformationPage.repair => RepairCenterView(
                         controller: widget.controller,
                         initialFleetId: widget.initialFleetId,
@@ -188,26 +205,32 @@ class _FleetInformationCenterState extends State<FleetInformationCenter> {
                         onModeChanged: widget.onRepairModeChanged,
                         showModeTabs: widget.showRepairModeTabs,
                       ),
-                      FleetInformationPage.construction =>
-                        switch (widget.constructionMode) {
-                          ConstructionCenterMode.construction =>
-                            ConstructionDockStatusView(state: state),
-                          ConstructionCenterMode.development =>
-                            EquipmentDevelopmentPage(
+                      FleetInformationPage.construction => LazyIndexedStack(
+                        index: widget.constructionMode.index,
+                        children: [
+                          if (state.hasPortData)
+                            ConstructionDockStatusView(state: state)
+                          else
+                            const _WaitingState(),
+                          EquipmentDevelopmentPage(
+                            state: state,
+                            repository: widget.developmentRepository,
+                            stateStore: widget.developmentStateStore,
+                            mode: widget.developmentMode,
+                            onModeChanged: widget.onDevelopmentModeChanged,
+                          ),
+                          if (!state.hasPortData)
+                            const _WaitingState()
+                          else if (widget.improvementController
+                              case final planner?)
+                            ImprovementPlannerView(
+                              controller: planner,
                               state: state,
-                              repository: widget.developmentRepository,
-                              stateStore: widget.developmentStateStore,
-                              mode: widget.developmentMode,
-                              onModeChanged: widget.onDevelopmentModeChanged,
-                            ),
-                          ConstructionCenterMode.improvement =>
-                            widget.improvementController != null
-                                ? ImprovementPlannerView(
-                                    controller: widget.improvementController!,
-                                    state: state,
-                                  )
-                                : ConstructionDockStatusView(state: state),
-                        },
+                            )
+                          else
+                            ConstructionDockStatusView(state: state),
+                        ],
+                      ),
                     },
                   ),
               ],
@@ -320,6 +343,7 @@ class _FleetView extends StatefulWidget {
     this.nosakiSparkleStartedAt,
     required this.now,
     required this.selectedFleetId,
+    required this.initialShipId,
     required this.damagePulseMode,
     required this.moraleSparkleMode,
     required this.onFleetSelected,
@@ -334,6 +358,7 @@ class _FleetView extends StatefulWidget {
   final DateTime? nosakiSparkleStartedAt;
   final DateTime now;
   final int selectedFleetId;
+  final int? initialShipId;
   final DamagePulseFilter damagePulseMode;
   final MoraleSparkleMode moraleSparkleMode;
   final ValueChanged<int> onFleetSelected;
@@ -351,8 +376,9 @@ class _FleetViewState extends State<_FleetView> {
   GameState? _lastButtonsState;
   int _lastFleetId = 0;
   FleetMetrics? _cachedMetrics;
+  FleetTransportPoints? _cachedTransportPoints;
   List<Fleet>? _cachedFleetButtons;
-  int? _selectedShipId;
+  late int? _selectedShipId = widget.initialShipId;
   int? _selectedEquipmentIndex;
 
   @override
@@ -394,6 +420,7 @@ class _FleetViewState extends State<_FleetView> {
         _lastState != state ||
         _lastFleetId != fleet.id) {
       _cachedMetrics = FleetMetrics.fromState(state, fleet);
+      _cachedTransportPoints = FleetTransportPoints.forFleet(state, fleet);
       _lastState = state;
       _lastFleetId = fleet.id;
     }
@@ -456,9 +483,11 @@ class _FleetViewState extends State<_FleetView> {
             const SizedBox(height: 5),
           ],
           _MetricsBar(
+            viewportContext: context,
             state: state,
             fleetId: fleet.id,
             metrics: metrics,
+            transportPoints: _cachedTransportPoints,
             now: widget.now,
             moraleRecoveryTimerController: widget.moraleRecoveryTimerController,
             moraleMetricMode: widget.moraleMetricMode,
@@ -787,6 +816,7 @@ class _FleetRosterShipCapsule extends StatelessWidget {
                         final portrait = ShipPortrait(
                           ship: state.masterForShip(ship),
                           serverOrigin: state.serverOrigin,
+                          isDamaged: shipUsesDamagedPortrait(ship),
                           width: constraints.maxWidth,
                           height: constraints.maxHeight,
                         );
@@ -883,6 +913,7 @@ class _FleetFocusPanel extends StatelessWidget {
     final equipment = state.equipmentForShip(ship);
     final isRetreat = state.combatState.escapedShipIds.contains(ship.id);
     final hpRatio = _ShipRow._ratio(ship.currentHp, ship.maxHp);
+    final isDamaged = shipUsesDamagedPortrait(ship);
     final fuelRatio = _ShipRow._ratio(ship.currentFuel, master?.maxFuel ?? 0);
     final ammoRatio = _ShipRow._ratio(ship.currentAmmo, master?.maxAmmo ?? 0);
     final mechanisms = detectShipCombatMechanisms(state, ship);
@@ -970,6 +1001,7 @@ class _FleetFocusPanel extends StatelessWidget {
                                                       ),
                                                   child: ShipPortrait(
                                                     ship: master,
+                                                    isDamaged: isDamaged,
                                                     serverOrigin:
                                                         state.serverOrigin,
                                                     width: portraitWidth,
@@ -978,6 +1010,7 @@ class _FleetFocusPanel extends StatelessWidget {
                                                 )
                                               : ShipPortrait(
                                                   ship: master,
+                                                  isDamaged: isDamaged,
                                                   serverOrigin:
                                                       state.serverOrigin,
                                                   width: portraitWidth,
@@ -1747,6 +1780,7 @@ class _ShipParameterDetails extends StatelessWidget {
     };
 
     return showDialog<void>(
+      barrierDismissible: false,
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: appColor(context, Color(0xff142735)),
@@ -1971,18 +2005,22 @@ class _SelectedEquipmentDetails extends StatelessWidget {
 
 class _MetricsBar extends StatelessWidget {
   const _MetricsBar({
+    required this.viewportContext,
     required this.state,
     required this.fleetId,
     required this.metrics,
+    required this.transportPoints,
     required this.now,
     required this.moraleRecoveryTimerController,
     required this.moraleMetricMode,
     required this.onToggleMoraleMetricMode,
   });
 
+  final BuildContext viewportContext;
   final GameState state;
   final int fleetId;
   final FleetMetrics metrics;
+  final FleetTransportPoints? transportPoints;
   final DateTime now;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
   final FleetMoraleMetricMode moraleMetricMode;
@@ -1994,6 +2032,7 @@ class _MetricsBar extends StatelessWidget {
     final noValue = AppLocalizations.of(context)?.noValue ?? '无';
     final l10n = AppLocalizations.of(context);
     final requiredL10n = _fleetL10n(context);
+    final points = transportPoints;
     final showsCountdown =
         moraleRecoveryTimerController != null &&
         moraleMetricMode == FleetMoraleMetricMode.recoveryCountdown;
@@ -2036,48 +2075,72 @@ class _MetricsBar extends StatelessWidget {
         AppLocalizations.of(context)?.lineOfSight ?? '索敌',
         formula33.isEmpty ? noValue : formula33.first.total.toStringAsFixed(2),
       ),
+      (
+        requiredL10n.fleetTransportPoints,
+        points == null
+            ? noValue
+            : requiredL10n.fleetTransportPairedValues(
+                points.sRank,
+                points.tankSRank,
+              ),
+      ),
       (moraleLabel, moraleValue),
     ];
     final phone = usesCompactFleetLayout(context);
+    final hasAirPowerDetails =
+        metrics.airPower != null &&
+        metrics.airPowerMaximum != null &&
+        metrics.airPowerWithoutProficiency != null;
+    Widget metricAt(int index) {
+      Widget buildCell(VoidCallback? onTap) => _metricCell(
+        context,
+        label: values[index].$1,
+        value: values[index].$2,
+        key: switch (index) {
+          0 => const Key('fleet-speed-metric'),
+          6 => const Key('fleet-air-power-metric'),
+          7 => const Key('fleet-los-metric'),
+          8 => const Key('fleet-transport-metric'),
+          9 => const Key('fleet-morale-metric'),
+          _ => null,
+        },
+        onTap: onTap,
+        semanticLabel: switch (index) {
+          6 when hasAirPowerDetails => requiredL10n.showAirPowerDetails,
+          8 when points != null => requiredL10n.fleetShowTransportDetails,
+          9 => requiredL10n.toggleMoraleMetric,
+          _ => null,
+        },
+        compact: phone,
+      );
+      if (index == 6 && hasAirPowerDetails) {
+        return FleetAirPowerDetails(
+          metrics: metrics,
+          viewportContext: viewportContext,
+          builder: buildCell,
+        );
+      }
+      if (index == 7 && formula33.isNotEmpty) {
+        return FleetLineOfSightDetails(
+          metrics: metrics,
+          viewportContext: viewportContext,
+          builder: buildCell,
+        );
+      }
+      if (index == 8 && points != null) {
+        return FleetTransportDetails(
+          points: points,
+          viewportContext: viewportContext,
+          builder: buildCell,
+        );
+      }
+      return buildCell(index == 9 ? onToggleMoraleMetricMode : null);
+    }
+
     return Row(
       children: [
         for (var index = 0; index < values.length; index++) ...[
-          Expanded(
-            child: _metricCell(
-              context,
-              label: values[index].$1,
-              value: values[index].$2,
-              key: switch (index) {
-                0 => const Key('fleet-speed-metric'),
-                6 => const Key('fleet-air-power-metric'),
-                7 => const Key('fleet-los-metric'),
-                8 => const Key('fleet-morale-metric'),
-                _ => null,
-              },
-              onTap: switch (index) {
-                6
-                    when metrics.airPower != null &&
-                        metrics.airPowerMaximum != null &&
-                        metrics.airPowerWithoutProficiency != null =>
-                  () => showFleetAirPowerDetails(context, metrics),
-                7 when formula33.isNotEmpty => () => _showLineOfSightDetails(
-                  context,
-                ),
-                8 => onToggleMoraleMetricMode,
-                _ => null,
-              },
-              semanticLabel: switch (index) {
-                6
-                    when metrics.airPower != null &&
-                        metrics.airPowerMaximum != null &&
-                        metrics.airPowerWithoutProficiency != null =>
-                  requiredL10n.showAirPowerDetails,
-                8 => requiredL10n.toggleMoraleMetric,
-                _ => null,
-              },
-              compact: phone,
-            ),
-          ),
+          Expanded(flex: index == 8 ? 2 : 1, child: metricAt(index)),
           if (index != values.length - 1) const SizedBox(width: 5),
         ],
       ],
@@ -2150,10 +2213,6 @@ class _MetricsBar extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _showLineOfSightDetails(BuildContext context) {
-    return showFleetLineOfSightDetails(context, metrics);
   }
 }
 
@@ -3164,6 +3223,7 @@ class _MechanismChip extends StatelessWidget {
 
   Future<void> _showDetails(BuildContext context) {
     return showDialog<void>(
+      barrierDismissible: false,
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: appColor(context, Color(0xff142735)),

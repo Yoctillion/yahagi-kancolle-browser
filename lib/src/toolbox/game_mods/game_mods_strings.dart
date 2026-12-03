@@ -3,6 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'game_mods_models.dart';
 import 'game_mods_library.dart';
 
+part 'game_mod_library_detail_localization.dart';
+
 /// Feature-owned labels; archive names and trusted resource names remain intact.
 class GameModsStrings {
   const GameModsStrings(this.locale);
@@ -78,7 +80,7 @@ class GameModsStrings {
   }
 
   String get progressCurrentPackage =>
-      _t('当前包', '目前套件', '現在のMOD', 'Current package', '현재 패키지');
+      _t('当前包', '目前魔改包', '現在のMOD', 'Current package', '현재 패키지');
   String get progressCurrentFile =>
       _t('当前文件', '目前檔案', '現在のファイル', 'Current file', '현재 파일');
   String progressFiles(int done, int? total) {
@@ -250,11 +252,11 @@ class GameModsStrings {
     '모드 리소스를 자유롭게 조합',
   );
   String get importHint => _t(
-    '支持 cache.zip、标准游戏 PNG / MP3 / WAV 及舰娘坐标 INI / JSON 资源 ZIP',
-    '支援 cache.zip、標準遊戲 PNG / MP3 / WAV 及艦娘座標 INI / JSON 資源 ZIP',
-    'cache.zip、標準ゲーム PNG / MP3 / WAV、艦娘座標 INI / JSON のZIPに対応',
-    'Choose a cache.zip or a ZIP of standard game PNG / MP3 / WAV and ship coordinate INI / JSON files',
-    'cache.zip, 표준 게임 PNG / MP3 / WAV, 함선 좌표 INI / JSON 리소스 ZIP 지원',
+    '支持 cache.zip，以及含图片、字体、MP3 / WAV 语音、舰娘坐标或翻译的 ZIP',
+    '支援 cache.zip，以及含圖片、字型、MP3 / WAV 語音、艦娘座標或翻譯的 ZIP',
+    'cache.zip のほか、画像・フォント・MP3 / WAV 音声・艦娘座標・翻訳を含む ZIP に対応',
+    'Choose cache.zip or a ZIP with images, fonts, MP3 / WAV audio, ship coordinates, or translations',
+    'cache.zip 또는 이미지, 글꼴, MP3 / WAV 음성, 함선 좌표, 번역이 포함된 ZIP 지원',
   );
   String get master =>
       _t('使用魔改资源', '使用魔改資源', 'MOD素材を使用', 'Use mod resources', '모드 리소스 사용');
@@ -275,14 +277,14 @@ class GameModsStrings {
   String get syncPortraitsHint => _t(
     '编队简报、舰娘详情和持有一览',
     '編隊簡報、艦娘詳情和持有一覽',
-    '編成サマリー・艦娘詳細・所持一覧',
+    '編成情報・艦娘詳細・保有一覧',
     'Fleet summary, ship details and owned inventory',
     '함대 요약, 함선 상세 및 보유 목록',
   );
   String get syncPortraitsHelp => _t(
     '界面同步开关立即生效，使用当前已应用的魔改立绘。关闭后，编队简报、舰娘详情和持有一览恢复原版头像，不影响游戏内的魔改。',
     '介面同步開關立即生效，使用目前已套用的魔改立繪。關閉後，編隊簡報、艦娘詳情和持有一覽恢復原版頭像，不影響遊戲內的魔改。',
-    '画面への反映設定はすぐに有効になり、適用済みのMOD画像を使用します。オフにすると編成サマリー・艦娘詳細・所持一覧の画像を元に戻します。ゲーム内のMODには影響しません。',
+    '画面への反映設定はすぐに有効になり、適用済みのMOD画像を使用します。オフにすると編成情報・艦娘詳細・保有一覧の画像を元に戻します。ゲーム内のMODには影響しません。',
     'Interface sync takes effect immediately and uses currently applied mod portraits. Turning it off restores original portraits in the fleet summary, ship details and owned inventory without affecting in-game mods.',
     '화면 동기화는 즉시 적용되며 현재 적용된 모드 이미지를 사용합니다. 끄면 함대 요약, 함선 상세 및 보유 목록이 원본 이미지로 돌아갑니다. 게임 내 모드에는 영향을 주지 않습니다.',
   );
@@ -365,7 +367,7 @@ class GameModsStrings {
   String get coordinatesFailed => _t(
     '游戏坐标写入失败，请重新应用或查看日志',
     '遊戲座標寫入失敗，請重新套用或檢視日誌',
-    'ゲーム座標の更新に失敗しました。再適用またはログを確認してください',
+    'ゲーム座標の更新に失敗しました。設定を再適用するか、ログを確認してください',
     'Game coordinate update failed; apply again or check the logs',
     '게임 좌표 업데이트에 실패했습니다. 다시 적용하거나 로그를 확인하세요',
   );
@@ -523,14 +525,19 @@ class GameModsStrings {
     '$n/$total selected',
     '$n/$total개 선택됨',
   );
-  String overwritten(int n) =>
-      _t('$n 项被覆盖', '$n 項被覆蓋', '$n 件は他のMODが優先', '$n overridden', '$n개 덮어씀');
+  String overwritten(int n) => _t(
+    '$n 项被覆盖',
+    '$n 項被覆蓋',
+    '$n 件は他のMODが優先',
+    '$n overridden',
+    '다른 패키지가 우선인 리소스 $n개',
+  );
   String source(String name, int n) => _t(
     '「$name」覆盖 $n 项',
     '「$name」覆蓋 $n 項',
     '「$name」が $n 件で優先',
     '$name overrides $n ${n == 1 ? 'resource' : 'resources'}',
-    '$name에서 $n개 덮어씀',
+    '리소스 $n개에 우선 적용되는 패키지: $name',
   );
   String providedBy(String name) => _t(
     '当前由「$name」提供',
@@ -562,7 +569,7 @@ class GameModsStrings {
     '移除「$name」？套用後刪除已匯入檔案及魔改資源資料夾中的對應包。套用前可點底部「取消」復原。魔改資源資料夾之外的原始 ZIP 保留。',
     '「$name」を削除しますか？適用後にインポートファイルとMODフォルダー内の該当MODを削除します。適用前は画面下の「キャンセル」で取り消せます。MODフォルダー外の元のZIPは残ります。',
     'Remove $name? Imported files and this package in the mod folder are deleted after applying. Use Cancel at the bottom before applying to undo. Source ZIPs outside the mod folder are preserved.',
-    '$name을 삭제할까요? 적용하면 가져온 파일과 모드 폴더의 해당 패키지가 삭제됩니다. 적용 전에는 화면 아래의 취소로 되돌릴 수 있습니다. 모드 폴더 밖의 원본 ZIP은 유지됩니다.',
+    '패키지 ‘$name’을 삭제할까요? 적용하면 가져온 파일과 모드 폴더의 해당 패키지가 삭제됩니다. 적용 전에는 화면 아래의 취소로 되돌릴 수 있습니다. 모드 폴더 밖의 원본 ZIP은 유지됩니다.',
   );
   String get reset =>
       _t('删除全部魔改', '刪除全部魔改', 'MODをすべて削除', 'Delete all mods', '모든 모드 삭제');
@@ -584,6 +591,40 @@ class GameModsStrings {
   );
   String get confirmImport =>
       _t('确认导入', '確認匯入', 'インポート', 'Confirm import', '가져오기 확인');
+  String get updateArchive =>
+      _t('从 ZIP 更新', '從 ZIP 更新', 'ZIPから更新', 'Update from ZIP', 'ZIP에서 업데이트');
+  String get confirmUpdate =>
+      _t('确认更新', '確認更新', '更新を確定', 'Confirm update', '업데이트 확인');
+  String get updateArchiveBody => _t(
+    '此 ZIP 将替换所选包的资源。匹配的资源保留原有选择，新增的支持资源默认选中。确认后，在页面底部点击「应用」生效。',
+    '此 ZIP 將取代所選魔改包的資源。原有資源會保留選取狀態，新增且支援的資源預設選取。確認後，點選頁面底部的「套用」即可生效。',
+    '選択したMODの素材をこのZIPで置き換えます。一致する素材の選択は保持され、新しい対応素材はオンになります。確定後、画面下の「適用」で反映します。',
+    'This ZIP replaces the resources in the selected package. Matching resources keep their selections, and new supported resources are selected. After confirming, use Apply at the bottom of the page.',
+    '이 ZIP으로 선택한 패키지의 리소스를 교체합니다. 일치하는 리소스의 선택은 유지되며 새로 추가된 지원 리소스는 선택됩니다. 확인 후 화면 아래에서 적용을 누르세요.',
+  );
+  String updateCounts(int added, int removed) => _t(
+    '新增 $added 项资源 · 移除 $removed 项',
+    '新增 $added 項資源 · 移除 $removed 項',
+    '素材 $added 件を追加・$removed 件を削除',
+    '$added ${added == 1 ? 'resource' : 'resources'} added · $removed removed',
+    '리소스 $added개 추가 · $removed개 제거',
+  );
+  String get updatePending =>
+      _t('更新待应用', '更新待套用', '更新の適用待ち', 'Update pending', '업데이트 적용 대기');
+  String get updateUnchanged => _t(
+    '此 ZIP 的资源与当前包相同',
+    '此 ZIP 的資源與目前的魔改包相同',
+    'このZIPの素材は現在のMODと同じです',
+    'This ZIP matches the current package',
+    '이 ZIP의 리소스가 현재 패키지와 같습니다',
+  );
+  String get pendingUpdateHint => _t(
+    '应用后使用更新后的资源。应用前可点击「取消」撤回更新。',
+    '套用後使用更新的資源。套用前可點選「取消」撤回更新。',
+    '適用後に更新した素材を使用します。適用前は「キャンセル」で更新を取り消せます。',
+    'Apply to use the updated resources. Use Cancel before applying to discard the update.',
+    '적용하면 업데이트된 리소스가 사용됩니다. 적용 전에는 취소를 눌러 업데이트를 되돌릴 수 있습니다.',
+  );
   String get importDefault => _t(
     '新包默认关闭，排在列表下方。导入后可调整资源选择。',
     '新包預設關閉，排在清單下方。匯入後可調整資源選擇。',
@@ -754,7 +795,7 @@ class GameModsStrings {
       '語音檔名需使用遊戲的數字編號，備份或自訂名稱無法替換',
       '音声ファイル名はゲームの数字IDが必要です。バックアップ名や独自名は置換できません',
       'Voice filenames must use numeric game IDs; backup or custom names cannot replace game voices',
-      '음성 파일명은 게임의 숫자 ID여야 합니다. 백업이나 사용자 지정 이름은 대체할 수 없습니다',
+      '음성 파일명에는 게임의 숫자 ID를 사용해야 합니다. 백업용 이름이나 사용자 지정 이름으로는 게임 음성을 교체할 수 없습니다',
     ),
     'audio_path_unsupported' => _t(
       '仅支持 kcs/sound 下的标准游戏语音路径',
@@ -776,6 +817,13 @@ class GameModsStrings {
       '音声の検証に失敗しました。ファイルが不完全か、未対応のエンコードの可能性があります',
       'Audio validation failed; the file may be incomplete or use an unsupported encoding',
       '오디오 검증에 실패했습니다. 파일이 불완전하거나 지원하지 않는 인코딩일 수 있습니다',
+    ),
+    'hack_overrides_original' => _t(
+      '压缩包同时包含 .hack 与同名原版文件，已优先采用 .hack 魔改文件',
+      '壓縮包同時包含 .hack 與同名原版檔案，已優先採用 .hack 魔改檔案',
+      'ZIP内に .hack と同名の元ファイルが含まれていたため、.hack ファイルを優先しました',
+      'The archive contained both .hack and original files; .hack mod files were used',
+      '압축 파일에 .hack 파일과 원본 파일이 함께 있어 .hack 파일을 우선 적용했습니다',
     ),
     'png_trailing_data_removed' => _t(
       '部分图片含多余尾部数据，导入时已清理（原压缩包不变）',
@@ -861,12 +909,40 @@ class GameModsStrings {
       'The image is not a valid PNG',
       '올바른 PNG 이미지가 아닙니다',
     ),
+    'invalid_jpeg' => _t(
+      'JPEG 图像无效或超过大小限制',
+      'JPEG 圖像無效或超過大小限制',
+      'JPEG画像が無効か、サイズ上限を超えています',
+      'The JPEG is invalid or exceeds the size limit',
+      'JPEG 이미지가 올바르지 않거나 크기 제한을 초과합니다',
+    ),
+    'invalid_font' => _t(
+      '游戏字体文件无效或超出支持范围',
+      '遊戲字型檔案無效或超出支援範圍',
+      'ゲーム用フォントファイルが無効か、非対応です',
+      'The game font file is invalid or unsupported',
+      '게임 글꼴 파일이 올바르지 않거나 지원되지 않습니다',
+    ),
+    'invalid_quest_translation' => _t(
+      '任务翻译文件格式无效或超出大小限制',
+      '任務翻譯檔案格式無效或超出大小限制',
+      '任務翻訳ファイルの形式が無効か、サイズ上限を超えています',
+      'The quest translation file is invalid or exceeds the size limit',
+      '임무 번역 파일의 형식이 올바르지 않거나 크기 제한을 초과합니다',
+    ),
+    'invalid_display_translation' => _t(
+      '游戏文字、正则或曲名翻译数据无效',
+      '遊戲文字、正規表示式或曲名翻譯資料無效',
+      'ゲーム内テキスト、正規表現、または曲名の翻訳データが無効です',
+      'The game text, regular expression, or track title translation data is invalid',
+      '게임 문구, 정규식 또는 곡 제목 번역 데이터가 올바르지 않습니다',
+    ),
     'invalid_token' => _t(
-      '导入预检已失效，请重新选择 ZIP',
-      '匯入預檢已失效，請重新選擇 ZIP',
+      'ZIP 预检已失效，请重新选择文件',
+      'ZIP 預檢已失效，請重新選擇檔案',
       '確認の有効期限が切れました。ZIPを選び直してください',
-      'Import review expired; choose the ZIP again',
-      '가져오기 확인이 만료되었습니다. ZIP을 다시 선택하세요',
+      'ZIP review expired. Choose the ZIP again.',
+      'ZIP 검토가 만료되었습니다. ZIP을 다시 선택하세요',
     ),
     'save_failed' || 'storage_error' => _t(
       '设置未能保存，请重试保存后再应用',
@@ -969,6 +1045,35 @@ class GameModsStrings {
     'background' ||
     'ship' ||
     'ship_image' => _t('图像资源', '圖像資源', '画像素材', 'Image resources', '이미지 리소스'),
+    'font' => _t('字体资源', '字型資源', 'フォント素材', 'Fonts', '글꼴 리소스'),
+    'quest_translation' => _t(
+      '游戏任务翻译',
+      '遊戲任務翻譯',
+      'ゲーム内任務の翻訳',
+      'In-game quest translations',
+      '게임 내 임무 번역',
+    ),
+    'text_translation' => _t(
+      '游戏文字词典',
+      '遊戲文字詞典',
+      'ゲーム内テキスト辞書',
+      'Game text dictionaries',
+      '게임 문구 사전',
+    ),
+    'text_regex_translation' => _t(
+      '正则文字替换',
+      '正規表示式文字替換',
+      '正規表現によるテキスト置換',
+      'Regular expression replacements',
+      '정규식 문구 치환',
+    ),
+    'bgm_translation' => _t(
+      '游戏曲名翻译',
+      '遊戲曲名翻譯',
+      'ゲーム内の曲名翻訳',
+      'In-game track titles',
+      '게임 내 곡 제목 번역',
+    ),
     _ => _t('其他资源', '其他資源', 'その他の素材', 'Other resources', '기타 리소스'),
   };
   String groupLabel(String id, String resourceKind) =>
@@ -1020,16 +1125,126 @@ class GameModsStrings {
         'Day battle background',
         '주간전 배경',
       ),
-      'kcs2/img/common/bg_map/bg_n.png' => _t(
-        '夜战背景',
-        '夜戰背景',
-        '夜戦背景',
-        'Night battle background',
-        '야간전 배경',
+      'kcs2/img/common/common_shutter.png' => _t(
+        '过场闸门界面',
+        '過場閘門介面',
+        'シャッター画面',
+        'Shutter transition screen',
+        '셔터 전환 화면',
       ),
+      'kcs2/img/common/bg/011.png' => _t(
+        '编成背景',
+        '編成背景',
+        '編成背景',
+        'Organize background',
+        '편성 배경',
+      ),
+      'kcs2/img/common/bg/012.png' => _t(
+        '补给背景',
+        '補給背景',
+        '補給背景',
+        'Supply background',
+        '보급 배경',
+      ),
+      'kcs2/img/common/bg/013.png' => _t(
+        '改装背景',
+        '改裝背景',
+        '改装背景',
+        'Remodel background',
+        '개장 배경',
+      ),
+      'kcs2/img/common/bg/014.png' => _t(
+        '入渠背景',
+        '入渠背景',
+        '入渠背景',
+        'Repair background',
+        '입거 배경',
+      ),
+      'kcs2/img/common/bg/015.png' => _t(
+        '工厂背景',
+        '工廠背景',
+        '工廠背景',
+        'Arsenal background',
+        '공창 배경',
+      ),
+      'kcs2/img/common/bg/016.png' => _t(
+        '出击背景',
+        '出擊背景',
+        '出撃背景',
+        'Sortie background',
+        '출격 배경',
+      ),
+      'kcs2/img/common/bg/021.png' => _t(
+        '图鉴背景（上）',
+        '圖鑑背景（上）',
+        '図鑑背景（上）',
+        'Album background (upper)',
+        '도감 배경 (상)',
+      ),
+      'kcs2/img/common/bg/022.png' => _t(
+        '图鉴背景（下）',
+        '圖鑑背景（下）',
+        '図鑑背景（下）',
+        'Album background (lower)',
+        '도감 배경 (하)',
+      ),
+      'kcs2/img/common/bg/031.png' => _t(
+        '改修工厂背景',
+        '改修工廠背景',
+        '改修工廠背景',
+        'Akashi\'s Arsenal background',
+        '개수공창 배경',
+      ),
+      'kcs2/img/common/bg/g1.png' => _t(
+        '获得报酬背景',
+        '獲得報酬背景',
+        '報酬獲得背景',
+        'Reward background',
+        '보상 획득 배경',
+      ),
+      'kcs2/img/common/bg/g2.png' => _t(
+        '舰娘掉落背景',
+        '艦娘掉落背景',
+        '艦娘ドロップ背景',
+        'Ship drop background',
+        '함선 드롭 배경',
+      ),
+      'kcs2/img/common/bg_map/bg_n.png' || 'kcs2/img/common/bg_map/bg_y.png' =>
+        _t('夜战背景', '夜戰背景', '夜戦背景', 'Night battle background', '야간전 배경'),
       _ => null,
     };
     if (known != null) return known;
+    if (resource.path.startsWith('kcs2/resources/furniture/')) {
+      final parts = resource.path.split('/');
+      final category = parts.length >= 4 ? parts[3] : '';
+      final file = parts.last.replaceAll(
+        RegExp(r'\.png$', caseSensitive: false),
+        '',
+      );
+      final catLabel = switch (category) {
+        'outside' => _t(
+          '窗外背景家具',
+          '窗外背景家具',
+          '窓外背景家具',
+          'Window view furniture',
+          '창밖 배경 가구',
+        ),
+        'floor' => _t('地板家具', '地板家具', '床家具', 'Floor furniture', '바닥 가구'),
+        'wall' => _t('墙壁家具', '牆壁家具', '壁家具', 'Wall furniture', '벽지 가구'),
+        'window' => _t('窗户家具', '窗戶家具', '窓家具', 'Window furniture', '창문 가구'),
+        'object' => _t(
+          '墙饰家具',
+          '牆飾家具',
+          '装飾家具',
+          'Wall hanging furniture',
+          '벽장식 가구',
+        ),
+        'chest' => _t('家具柜', '家具櫃', '家具棚', 'Chest furniture', '수납장 가구'),
+        'desk' => _t('执务桌家具', '執務桌家具', '執務机家具', 'Desk furniture', '집무책상 가구'),
+        _ => _t('母港家具', '母港家具', '母港家具', 'Port furniture', '모항 가구'),
+      };
+      return '$catLabel · $file';
+    }
     final match = RegExp(
       r'^([0-9]{4}) · ([a-z0-9_]+)$',
     ).firstMatch(resource.label);

@@ -3,14 +3,17 @@ import 'package:flutter/material.dart';
 import '../fleet/fleet_ui_strings.dart';
 import 'fleet_display_options.dart';
 import 'layout_settings_controller.dart';
+import 'game_display_settings_dialog.dart';
 
 class FleetDisplaySettingsSection extends StatelessWidget {
   const FleetDisplaySettingsSection({
     super.key,
     required this.controller,
     this.twoColumns = false,
+    this.dialogPresentation = false,
   });
   final bool twoColumns;
+  final bool dialogPresentation;
   final LayoutSettingsController controller;
 
   @override
@@ -50,10 +53,12 @@ class FleetDisplaySettingsSection extends StatelessWidget {
                 Flexible(
                   child: Text(
                     text(FleetUiKeys.fleetSummaryDisplay),
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: dialogPresentation
+                        ? Theme.of(context).textTheme.headlineSmall
+                        : const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -256,35 +261,192 @@ Future<void> showFleetDisplaySettings(
   BuildContext context,
   LayoutSettingsController controller, {
   bool twoColumns = false,
-}) => showDialog<void>(
-  context: context,
-  builder: (context) => Dialog(
-    backgroundColor: appColor(context, const Color(0xff142735)),
-    insetPadding: const EdgeInsets.all(16),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 720),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: IconButton(
-              key: const Key('fleet-display-close'),
-              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.close),
+}) {
+  final limit = twoColumns ? 7 : maximumSummaryFields;
+  Set<String> visible() => twoColumns
+      ? controller.hdFleetDisplayFields
+      : controller.fleetDisplayFields;
+  Future<void> save(Set<String> fields) => twoColumns
+      ? controller.setHdFleetDisplayFields(fields)
+      : controller.setFleetDisplayFields(fields);
+  String text(String key) => fleetText(context, key);
+  Future<void> reset() async {
+    await Future.wait([
+      controller.setModuleShowLogo('fleet', true),
+      controller.setModuleShowName('fleet', true),
+      controller.setFleetSelectorLabelMode(FleetSelectorLabelMode.customName),
+      save({
+        ...defaultFields,
+        if (twoColumns) ...{'firepower', 'anti-sub'},
+      }),
+    ]);
+  }
+
+  Future<void> toggle(String id) {
+    if (id == 'appearance-logo') {
+      return controller.setModuleShowLogo(
+        'fleet',
+        !controller.moduleShowLogo('fleet'),
+      );
+    }
+    if (id == 'appearance-name') {
+      return controller.setModuleShowName(
+        'fleet',
+        !controller.moduleShowName('fleet'),
+      );
+    }
+    if (id == 'fleet-name-custom' || id == 'fleet-name-number') {
+      return controller.setFleetSelectorLabelMode(
+        id == 'fleet-name-custom'
+            ? FleetSelectorLabelMode.customName
+            : FleetSelectorLabelMode.number,
+      );
+    }
+    if (id == 'ship-type-localized' || id == 'ship-type-abbreviation') {
+      return controller.setFleetShipTypeLabelMode(
+        id == 'ship-type-localized'
+            ? FleetShipTypeLabelMode.localizedName
+            : FleetShipTypeLabelMode.abbreviation,
+      );
+    }
+    if (id.startsWith('field-')) {
+      final field = id.substring(6);
+      if (allFields.contains(field)) {
+        final next = visible().toSet();
+        if (!next.contains(field) &&
+            summaryFields.contains(field) &&
+            next.intersection(summaryFields).length >= limit) {
+          return Future<void>.value();
+        }
+        next.contains(field) ? next.remove(field) : next.add(field);
+        return save(next);
+      }
+    }
+    return Future<void>.value();
+  }
+
+  Map<String, Object?> item(
+    String id,
+    String group,
+    String label,
+    bool checked, {
+    bool enabled = true,
+    String? groupDetail,
+    bool groupSingleChoice = false,
+  }) => {
+    'id': id,
+    'label': text(label),
+    'value': '',
+    'checked': checked,
+    'enabled': enabled,
+    'groupLabel': text(group),
+    'groupDetail': ?groupDetail,
+    if (groupSingleChoice) 'groupSingleChoice': true,
+  };
+  return showGameDisplaySettingsDialog(
+    context: context,
+    controller: controller,
+    protectInputOnDismiss: false,
+    skipUnchangedUpdates: true,
+    kind: 'fleetDisplay',
+    title: text(FleetUiKeys.fleetSummaryDisplay),
+    resetLabel: text(FleetUiKeys.reset),
+    onReset: reset,
+    onToggle: toggle,
+    items: () {
+      final selected = visible();
+      final count = selected.intersection(summaryFields).length;
+      return [
+        item(
+          'appearance-logo',
+          FleetUiKeys.capsuleAppearance,
+          'LOGO',
+          controller.moduleShowLogo('fleet'),
+        ),
+        item(
+          'appearance-name',
+          FleetUiKeys.capsuleAppearance,
+          FleetUiKeys.name,
+          controller.moduleShowName('fleet'),
+        ),
+        item(
+          'fleet-name-custom',
+          FleetUiKeys.fleetSelectorName,
+          FleetUiKeys.customFleetName,
+          controller.fleetSelectorLabelMode ==
+              FleetSelectorLabelMode.customName,
+          groupSingleChoice: true,
+        ),
+        item(
+          'fleet-name-number',
+          FleetUiKeys.fleetSelectorName,
+          FleetUiKeys.shortFleetNumber,
+          controller.fleetSelectorLabelMode == FleetSelectorLabelMode.number,
+          groupSingleChoice: true,
+        ),
+        for (final group in displayGroups.entries)
+          for (final field in group.value.entries)
+            item(
+              'field-${field.key}',
+              group.key,
+              field.value,
+              selected.contains(field.key),
+              groupDetail:
+                  group.key == FleetUiKeys.summaryGroup &&
+                      field.key == group.value.keys.first
+                  ? '$count / $limit'
+                  : null,
+              enabled:
+                  selected.contains(field.key) ||
+                  !summaryFields.contains(field.key) ||
+                  count < limit,
             ),
-          ),
-          Flexible(
-            child: SingleChildScrollView(
-              child: FleetDisplaySettingsSection(
-                controller: controller,
-                twoColumns: twoColumns,
+        item(
+          'ship-type-localized',
+          FleetUiKeys.shipTypeName,
+          FleetUiKeys.chinese,
+          controller.fleetShipTypeLabelMode ==
+              FleetShipTypeLabelMode.localizedName,
+          groupSingleChoice: true,
+        ),
+        item(
+          'ship-type-abbreviation',
+          FleetUiKeys.shipTypeName,
+          FleetUiKeys.englishAbbreviation,
+          controller.fleetShipTypeLabelMode ==
+              FleetShipTypeLabelMode.abbreviation,
+          groupSingleChoice: true,
+        ),
+      ];
+    },
+    builder: (context, close) => Dialog(
+      key: const Key('fleet-display-settings-dialog'),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                key: const Key('fleet-display-close'),
+                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                onPressed: close,
+                icon: const Icon(Icons.close),
               ),
             ),
-          ),
-        ],
+            Flexible(
+              child: SingleChildScrollView(
+                child: FleetDisplaySettingsSection(
+                  controller: controller,
+                  twoColumns: twoColumns,
+                  dialogPresentation: true,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     ),
-  ),
-);
+  );
+}

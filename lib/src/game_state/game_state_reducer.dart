@@ -7,11 +7,16 @@ import 'combat_state.dart';
 import 'game_api_decoder.dart';
 import 'game_state.dart';
 import 'land_base_raid.dart';
+import 'master_ship_names.dart';
 import 'quest_text_normalizer.dart';
 
 export 'game_api_decoder.dart' show GameApiParseException;
 
 class GameStateReducer {
+  GameStateReducer({this.masterShipNames = const MasterShipNames()});
+
+  final MasterShipNames masterShipNames;
+
   bool supportsPath(String path) =>
       GameCapturePathCatalog.gameState.contains(path);
 
@@ -39,6 +44,7 @@ class GameStateReducer {
           event.path == '/kcsapi/api_req_air_corps/set_action' ||
           event.path == '/kcsapi/api_req_air_corps/change_name' ||
           event.path == '/kcsapi/api_port/airCorpsCondRecoveryWithTimer' ||
+          event.path == '/kcsapi/api_get_member/mission' ||
           event.path == '/kcsapi/api_req_quest/clearitemget' ||
           event.path == '/kcsapi/api_req_quest/start' ||
           event.path == '/kcsapi/api_req_quest/stop',
@@ -360,6 +366,12 @@ class GameStateReducer {
         event,
       ),
       '/kcsapi/api_req_mission/result' => _missionResult(state, event, origin),
+      '/kcsapi/api_req_mission/return_instruction' => _missionRecall(
+        state,
+        _requiredMap(data, 'mission recall'),
+        event,
+        origin,
+      ),
       '/kcsapi/api_req_mission/start' => _missionStart(
         state,
         _requiredMap(data, 'mission start'),
@@ -368,10 +380,93 @@ class GameStateReducer {
       ),
       _ => state,
     };
+    final withExpeditionSupply = _trackExpeditionSupply(
+      state,
+      reduced,
+      event.path,
+      data,
+    );
     return _revalidateF96(
-      _applyKnownQuestProgress(reduced, event, data),
+      _applyKnownQuestProgress(withExpeditionSupply, event, data),
       event.capturedAt,
     );
+  }
+
+  GameState _trackExpeditionSupply(
+    GameState previous,
+    GameState next,
+    String path,
+    Object? data,
+  ) {
+    if (previous.memberId != next.memberId) {
+      return next.pendingExpeditionSupplyShipIds.isEmpty
+          ? next
+          : next.copyWith(pendingExpeditionSupplyShipIds: const {});
+    }
+    final pending = next.pendingExpeditionSupplyShipIds;
+    final fleetsChanged = !identical(previous.fleets, next.fleets);
+    if (identical(previous, next) || (pending.isEmpty && !fleetsChanged)) {
+      return next;
+    }
+
+    // A deck-only snapshot can report a return ahead of the settlement packet.
+    final returnedShipIds = <int, List<int>>{
+      if (fleetsChanged)
+        for (final fleet in previous.fleets)
+          if (fleet.mission.isActive &&
+              fleet.shipIds.isNotEmpty &&
+              next.fleets.any(
+                (current) =>
+                    current.id == fleet.id && !current.mission.isActive,
+              ))
+            fleet.id: fleet.shipIds,
+    };
+    if (pending.isEmpty && returnedShipIds.isEmpty) return next;
+
+    final refreshed = _reportedSupplyShipIds(next, path, data);
+    if (returnedShipIds.isEmpty && refreshed.isEmpty) return next;
+    final remainingByReturnFleet = <int, Set<int>>{};
+    for (final fleetId in {...pending.keys, ...returnedShipIds.keys}) {
+      final remaining = <int>{
+        ...?pending[fleetId],
+        ...?returnedShipIds[fleetId],
+      }..removeAll(refreshed);
+      if (remaining.isNotEmpty) remainingByReturnFleet[fleetId] = remaining;
+    }
+    if (pending.isEmpty && remainingByReturnFleet.isEmpty) return next;
+    return next.copyWith(
+      pendingExpeditionSupplyShipIds: remainingByReturnFleet,
+    );
+  }
+
+  Set<int> _reportedSupplyShipIds(GameState state, String path, Object? data) {
+    final map = _optionalMap(data);
+    final rows = switch (path) {
+      '/kcsapi/api_port/port' ||
+      '/kcsapi/api_get_member/require_info' ||
+      '/kcsapi/api_req_hokyu/charge' => _optionalList(map?['api_ship']),
+      '/kcsapi/api_get_member/ship2' ||
+      '/kcsapi/api_get_member/ship3' ||
+      '/kcsapi/api_get_member/ship_deck' => _optionalList(
+        data is List ? data : _shipAndDeckShipData(map),
+      ),
+      _ => const <Object?>[],
+    };
+    final charge = path == '/kcsapi/api_req_hokyu/charge';
+    final ids = <int>{};
+    for (final value in rows) {
+      final row = _optionalMap(value);
+      if (row == null) continue;
+      final id = _asInt(row['api_id']);
+      final ship = state.ships[id];
+      if (ship != null &&
+          (charge || ship.masterId == _asInt(row['api_ship_id'])) &&
+          _asInt(row['api_fuel'], -1) >= 0 &&
+          _asInt(row['api_bull'], -1) >= 0) {
+        ids.add(id);
+      }
+    }
+    return ids;
   }
 
   GameState _destroySlotItems(
@@ -580,6 +675,63 @@ class GameStateReducer {
 
   int _slotItemCount(Map<int, OwnedSlotItem> items, int masterId) =>
       items.values.where((item) => item.masterSlotItemId == masterId).length;
+
+  GameState projectFleetBattleDisplay(
+    GameState state,
+    GameState baseline,
+    Set<int> shipIds,
+  ) {
+    Map<int, OwnedShip>? displayShips;
+    Map<int, OwnedSlotItem>? displayItems;
+
+    int restoreDamageControl(int beforeId, int currentId) {
+      if (currentId > 0 && currentId != beforeId) return currentId;
+      final item = baseline.slotItems[beforeId];
+      if (item == null ||
+          (item.masterSlotItemId != 42 && item.masterSlotItemId != 43)) {
+        return currentId;
+      }
+      if (!state.slotItems.containsKey(beforeId)) {
+        displayItems ??= Map<int, OwnedSlotItem>.of(state.slotItems);
+        displayItems![beforeId] = item;
+      }
+      return beforeId;
+    }
+
+    for (final shipId in shipIds) {
+      final ship = state.ships[shipId];
+      final before = baseline.ships[shipId];
+      if (ship == null || before == null || ship.masterId != before.masterId) {
+        continue;
+      }
+      List<int>? slots;
+      for (
+        var i = 0;
+        i < ship.slotIds.length && i < before.slotIds.length;
+        i++
+      ) {
+        final slotId = restoreDamageControl(before.slotIds[i], ship.slotIds[i]);
+        if (slotId != ship.slotIds[i]) {
+          slots ??= List<int>.of(ship.slotIds);
+          slots[i] = slotId;
+        }
+      }
+      final extra = restoreDamageControl(before.extraSlotId, ship.extraSlotId);
+      if (ship.currentHp != before.currentHp ||
+          slots != null ||
+          extra != ship.extraSlotId) {
+        displayShips ??= Map<int, OwnedShip>.of(state.ships);
+        displayShips[shipId] = _copyShip(
+          ship,
+          currentHp: before.currentHp,
+          slotIds: slots == null ? null : List<int>.unmodifiable(slots),
+          extraSlotId: extra,
+        );
+      }
+    }
+    if (displayShips == null && displayItems == null) return state;
+    return state.copyWith(ships: displayShips, slotItems: displayItems);
+  }
 
   GameState applyFriendlyBattleHp(
     GameState state,
@@ -898,6 +1050,40 @@ class GameStateReducer {
     if (deckId <= 0 || missionId <= 0 || completionTime == null) {
       return state.copyWith(serverOrigin: origin, updatedAt: event.capturedAt);
     }
+    return _updateFleetMission(
+      state,
+      deckId,
+      FleetMission(
+        state: 1,
+        missionId: missionId,
+        completionTime: completionTime,
+      ),
+      event,
+      origin,
+    );
+  }
+
+  GameState _missionRecall(
+    GameState state,
+    Map<String, Object?> data,
+    CapturedApiEvent event,
+    String origin,
+  ) {
+    final deckId = _asInt(event.requestParams['api_deck_id']);
+    final mission = _parseFleetMission(data['api_mission']);
+    if (deckId <= 0 || mission.missionId <= 0 || !mission.isActive) {
+      return state;
+    }
+    return _updateFleetMission(state, deckId, mission, event, origin);
+  }
+
+  GameState _updateFleetMission(
+    GameState state,
+    int deckId,
+    FleetMission mission,
+    CapturedApiEvent event,
+    String origin,
+  ) {
     final fleets = <Fleet>[
       for (final fleet in state.fleets)
         if (fleet.id == deckId)
@@ -906,11 +1092,7 @@ class GameStateReducer {
             name: fleet.name,
             shipIds: fleet.shipIds,
             slotCount: fleet.slotCount,
-            mission: FleetMission(
-              state: 1,
-              missionId: missionId,
-              completionTime: completionTime,
-            ),
+            mission: mission,
           )
         else
           fleet,
@@ -1475,10 +1657,17 @@ class GameStateReducer {
     for (final value in _optionalList(data['api_mst_ship'])) {
       final item = _optionalMap(value);
       final id = _asInt(item?['api_id']);
-      final name = _asString(item?['api_name']);
-      if (item == null || id <= 0 || name.isEmpty) {
+      if (item == null || id <= 0) {
         continue;
       }
+      final reading = _asString(item['api_yomi']);
+      final name = masterShipNames.resolve(
+        id,
+        item['api_name'],
+        previous: state.masterShips[id]?.name,
+        reading: reading,
+      );
+      if (name.isEmpty) continue;
       final portrait = portraitData[id];
       final shipTypeId = _asInt(item['api_stype']);
       final shipOverride = _optionalMap(shipEquipOverrides?['$id']);
@@ -1496,7 +1685,7 @@ class GameStateReducer {
       ships[id] = MasterShip(
         id: id,
         name: name,
-        reading: _asString(item['api_yomi'], ''),
+        reading: reading,
         shipTypeId: shipTypeId,
         afterShipId: _asInt(item['api_aftershipid']),
         afterLv: _asInt(item['api_afterlv']),
@@ -2148,8 +2337,7 @@ class GameStateReducer {
       );
     }
     final map = _requiredMap(data, 'ship data');
-    final shipData =
-        map['api_ship_data'] ?? map['api_ship'] ?? map['api_ship_data_list'];
+    final shipData = _shipAndDeckShipData(map);
     final deckData = map['api_deck_data'] ?? map['api_deck'];
     if (shipData == null && deckData == null) {
       throw const GameApiParseException('舰娘接口缺少舰娘和舰队数据');
@@ -2192,6 +2380,9 @@ class GameStateReducer {
       updatedAt: event.capturedAt,
     );
   }
+
+  Object? _shipAndDeckShipData(Map<String, Object?>? map) =>
+      map?['api_ship_data'] ?? map?['api_ship'] ?? map?['api_ship_data_list'];
 
   GameState _constructionStart(
     GameState state,
@@ -2659,7 +2850,6 @@ class GameStateReducer {
       if (item == null || id <= 0) {
         continue;
       }
-      final mission = _optionalList(item['api_mission']);
       final rawShipIds = _intList(item['api_ship'], includeNonPositive: true);
       result.add(
         Fleet(
@@ -2667,18 +2857,23 @@ class GameStateReducer {
           name: _asString(item['api_name'], '第 $id 舰队'),
           shipIds: rawShipIds.where((shipId) => shipId > 0).toList(),
           slotCount: rawShipIds.length,
-          mission: FleetMission(
-            state: mission.isEmpty ? 0 : _asInt(mission[0]),
-            missionId: mission.length > 1 ? _asInt(mission[1]) : 0,
-            completionTime: mission.length > 2
-                ? _dateTimeFromMilliseconds(mission[2])
-                : null,
-          ),
+          mission: _parseFleetMission(item['api_mission']),
         ),
       );
     }
     result.sort((left, right) => left.id.compareTo(right.id));
     return result;
+  }
+
+  FleetMission _parseFleetMission(Object? value) {
+    final mission = _optionalList(value);
+    return FleetMission(
+      state: mission.isEmpty ? 0 : _asInt(mission[0]),
+      missionId: mission.length > 1 ? _asInt(mission[1]) : 0,
+      completionTime: mission.length > 2
+          ? _dateTimeFromMilliseconds(mission[2])
+          : null,
+    );
   }
 
   List<RepairDock> _parseRepairDocks(List<Object?> values) {

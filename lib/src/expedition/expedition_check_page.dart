@@ -1,3 +1,5 @@
+import '../widgets/app_popup_menu_button.dart';
+import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
@@ -59,6 +61,19 @@ class _ExpeditionCheckPageState extends State<ExpeditionCheckPage> {
         );
     _accountSession.addListener(_onAccountChanged);
     _restoreMissionForFleet(fleetId);
+  }
+
+  @override
+  void didUpdateWidget(covariant ExpeditionCheckPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final requestedFleet = widget.initialFleetId;
+    if (requestedFleet != null &&
+        requestedFleet != oldWidget.initialFleetId &&
+        requestedFleet != fleetId) {
+      fleetId = requestedFleet;
+      missionId = expeditionRules.keys.first;
+      _restoreMissionForFleet(fleetId);
+    }
   }
 
   Future<void> _restoreMissionForFleet(int restoredFleetId) async {
@@ -781,13 +796,9 @@ class _SegmentGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: width,
-      height: 38,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: appColor(context, const Color(0xff0b202d)),
-        border: Border.all(color: appColor(context, const Color(0xff315064))),
-        borderRadius: BorderRadius.circular(20),
-      ),
+      height: AppSegmentedStyle.regularHeight,
+      padding: AppSegmentedStyle.padding(),
+      decoration: AppSegmentedStyle.decoration(context),
       child: Row(children: children.map((c) => Expanded(child: c)).toList()),
     );
   }
@@ -805,29 +816,17 @@ class _SegmentButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: appColor(
-        context,
-        selected ? const Color(0xff8a6628) : Colors.transparent,
-      ),
-      borderRadius: BorderRadius.circular(16),
+      color: AppSegmentedStyle.selection(context, selected),
+      borderRadius: AppSegmentedStyle.itemRadius(),
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppSegmentedStyle.itemRadius(),
         onTap: onTap,
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               label,
-              style: appTextStyle(
-                context,
-                TextStyle(
-                  color: selected
-                      ? const Color(0xffffdc88)
-                      : const Color(0xff9fb3bf),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              style: AppSegmentedStyle.textStyle(context, selected: selected),
             ),
           ),
         ),
@@ -843,7 +842,7 @@ class _TargetMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<int>(
+    return AppPopupMenuButton<int>(
       initialValue: target,
       onSelected: onSelected,
       color: appColor(context, Color(0xff1b263b)),
