@@ -100,6 +100,7 @@ import 'src/fleet/anchorage_repair_view.dart';
 import 'src/fleet/fleet_summary_card.dart';
 import 'src/fleet/land_base_summary_card.dart';
 import 'src/expedition/expedition_check_card.dart';
+import 'src/expedition/expedition_dispatch_recorder.dart';
 import 'src/fleet/expedition_summary_card.dart';
 import 'src/fleet/repair_summary_card.dart';
 import 'src/fleet/construction_summary_card.dart';
@@ -203,6 +204,7 @@ import 'src/localization/runtime_message_text.dart';
 import 'src/localization/ui_locale.dart';
 import 'src/settings/background_game_retention_controller.dart';
 import 'src/settings/battle_prediction_settings.dart';
+import 'src/settings/panel_view_preferences.dart';
 import 'src/settings/game_frame_rate_settings.dart';
 import 'src/settings/game_connector_controller.dart';
 import 'src/settings/game_connector.dart';
@@ -288,6 +290,7 @@ Future<void> runYahagi({
       await BattlePredictionSettingsController.load(
         SharedPreferencesBattlePredictionSettingsStore(),
       );
+  final panelViewPreferences = await PanelViewPreferences.load();
   final formationMemoryController = await FormationMemoryController.load(
     SharedPreferencesFormationMemoryStore(),
     accountSession: accountSession,
@@ -662,6 +665,10 @@ Future<void> runYahagi({
     layoutSettingsController: layoutSettingsController,
     topNoticeController: headerNoticeController,
   );
+  ExpeditionDispatchRecorder(
+    controller: gameStateController,
+    accountSession: accountSession,
+  );
   final smartPanelController = SmartPanelController(
     stateProvider: () => gameStateController.state,
     waitForGameState: () => gameStateController.idle,
@@ -961,6 +968,7 @@ Future<void> runYahagi({
     gameInfoNoticeController: gameInfoNoticeController,
     smartPanelController: smartPanelController,
     practiceOpponentController: practiceOpponentController,
+    panelViewPreferences: panelViewPreferences,
     gameMouseWheelSettingsController: gameMouseWheelSettingsController,
     gameStartupCheckSettingsController: gameStartupCheckSettingsController,
     shipSubtitleSettingsController: shipSubtitleSettingsController,
@@ -1281,6 +1289,7 @@ class YahagiApp extends StatelessWidget {
     this.headerNoticeController,
     this.gameInfoNoticeController,
     this.smartPanelController,
+    this.panelViewPreferences,
     this.practiceOpponentController,
     this.gameMouseWheelSettingsController,
     this.gameStartupCheckSettingsController,
@@ -1346,6 +1355,7 @@ class YahagiApp extends StatelessWidget {
   final TopNoticeController? headerNoticeController;
   final GameInfoNoticeController? gameInfoNoticeController;
   final SmartPanelController? smartPanelController;
+  final PanelViewPreferences? panelViewPreferences;
   final PracticeOpponentController? practiceOpponentController;
   final GameMouseWheelSettingsController? gameMouseWheelSettingsController;
   final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
@@ -1363,6 +1373,15 @@ class YahagiApp extends StatelessWidget {
   final ValueListenable<Widget?>? backupMaintenanceOverlay;
   final List<Widget>? additionalDataSections;
   final void Function(BuildContext context)? onSettingsNavTap;
+
+  Widget _withPanelViewPreferences(Widget child) =>
+      switch (panelViewPreferences) {
+        final preferences? => PanelViewPreferencesScope(
+          preferences: preferences,
+          child: child,
+        ),
+        null => child,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -1385,23 +1404,25 @@ class YahagiApp extends StatelessWidget {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           builder: (context, child) => DisplayCornersHost(
-            child: GameNameLocalizationScope(
-              controller: shipSubtitleCatalogController,
-              child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  boldText: true,
-                  textScaler: layoutSettingsController.uiFontSize
-                      .resolveTextScaler(MediaQuery.textScalerOf(context)),
-                ),
-                child: CameraAvoidanceViewport(
-                  enabled: layoutSettingsController.cameraAvoidanceEnabled,
-                  distance: layoutSettingsController.cameraAvoidanceDistance,
-                  child: Stack(
-                    children: [
-                      child ?? const SizedBox.shrink(),
-                      if (backupMaintenanceOverlay?.value case final overlay?)
-                        Positioned.fill(child: overlay),
-                    ],
+            child: _withPanelViewPreferences(
+              GameNameLocalizationScope(
+                controller: shipSubtitleCatalogController,
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    boldText: true,
+                    textScaler: layoutSettingsController.uiFontSize
+                        .resolveTextScaler(MediaQuery.textScalerOf(context)),
+                  ),
+                  child: CameraAvoidanceViewport(
+                    enabled: layoutSettingsController.cameraAvoidanceEnabled,
+                    distance: layoutSettingsController.cameraAvoidanceDistance,
+                    child: Stack(
+                      children: [
+                        child ?? const SizedBox.shrink(),
+                        if (backupMaintenanceOverlay?.value case final overlay?)
+                          Positioned.fill(child: overlay),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -4741,8 +4762,8 @@ class _InformationPanelState extends State<_InformationPanel> {
     onOpenFleet: widget.onOpenFleet,
   );
 
-  // Embedded cards keep their own PageStorage keys so mode switches made in the
-  // smart panel never leak into the standalone cards.
+  // Embedded cards keep their own PageStorage keys so the smart panel's fleet
+  // pick never leaks into the standalone cards; view toggles are shared.
   Widget _smartStateBody(BuildContext context, SmartPanelState state) {
     void noop() {}
     return switch (state) {
