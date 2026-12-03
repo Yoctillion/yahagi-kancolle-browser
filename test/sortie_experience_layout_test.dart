@@ -41,8 +41,11 @@ void main() {
         expect(order.where((id) => id == _experience), hasLength(1));
         expect(order.indexOf(_experience), order.indexOf(_checks) + 1);
       }
-      expect(normal.where((id) => id != _experience), legacyOrder);
-      expect(hd.orderedModules.where((id) => id != _experience), legacyOrder);
+      // The smart panel is appended for legacy layouts; only the experience
+      // card claims a slot next to the checks.
+      bool legacy(String id) => id != _experience && id != 'smart';
+      expect(normal.where(legacy), legacyOrder);
+      expect(hd.orderedModules.where(legacy), legacyOrder);
     },
   );
 

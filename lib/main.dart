@@ -27,6 +27,10 @@ import 'src/logbook/logbook_database.dart';
 import 'src/fleet/resource_grid.dart';
 import 'src/logbook/logbook_page.dart';
 import 'src/battle/live_battle_card.dart';
+import 'src/practice/practice_opponent_controller.dart';
+import 'src/practice/practice_opponent_panel.dart';
+import 'src/smart_panel/smart_panel_card.dart';
+import 'src/smart_panel/smart_panel_controller.dart';
 import 'src/audio/game_audio_controller.dart';
 import 'src/audio/game_audio_feedback.dart';
 import 'src/audio/game_audio_store.dart';
@@ -95,6 +99,7 @@ import 'src/fleet/anchorage_repair_navigation.dart';
 import 'src/fleet/anchorage_repair_view.dart';
 import 'src/fleet/fleet_summary_card.dart';
 import 'src/fleet/land_base_summary_card.dart';
+import 'src/expedition/expedition_check_card.dart';
 import 'src/fleet/expedition_summary_card.dart';
 import 'src/fleet/repair_summary_card.dart';
 import 'src/fleet/construction_summary_card.dart';
@@ -657,6 +662,15 @@ Future<void> runYahagi({
     layoutSettingsController: layoutSettingsController,
     topNoticeController: headerNoticeController,
   );
+  final smartPanelController = SmartPanelController(
+    stateProvider: () => gameStateController.state,
+    waitForGameState: () => gameStateController.idle,
+    autoSwitchEnabled: () => layoutSettingsController.smartPanelAutoSwitch,
+    accountSession: accountSession,
+  );
+  final practiceOpponentController = PracticeOpponentController(
+    accountSession: accountSession,
+  );
   final debuffReminderController = DebuffReminderController(
     accountSession: accountSession,
   );
@@ -687,6 +701,8 @@ Future<void> runYahagi({
       newShipReminderController,
       gameInfoNoticeController,
       ...hooks.extraEventConsumers,
+      smartPanelController,
+      practiceOpponentController,
       debuffReminderController,
     ],
     onBackgroundDecodeFallback: (path) {
@@ -943,6 +959,8 @@ Future<void> runYahagi({
     screenAwakeController: screenAwakeController,
     headerNoticeController: headerNoticeController,
     gameInfoNoticeController: gameInfoNoticeController,
+    smartPanelController: smartPanelController,
+    practiceOpponentController: practiceOpponentController,
     gameMouseWheelSettingsController: gameMouseWheelSettingsController,
     gameStartupCheckSettingsController: gameStartupCheckSettingsController,
     shipSubtitleSettingsController: shipSubtitleSettingsController,
@@ -1262,6 +1280,8 @@ class YahagiApp extends StatelessWidget {
     this.screenAwakeController,
     this.headerNoticeController,
     this.gameInfoNoticeController,
+    this.smartPanelController,
+    this.practiceOpponentController,
     this.gameMouseWheelSettingsController,
     this.gameStartupCheckSettingsController,
     this.gameFrameRefreshShortcutSettings,
@@ -1325,6 +1345,8 @@ class YahagiApp extends StatelessWidget {
   final ScreenAwakeController? screenAwakeController;
   final TopNoticeController? headerNoticeController;
   final GameInfoNoticeController? gameInfoNoticeController;
+  final SmartPanelController? smartPanelController;
+  final PracticeOpponentController? practiceOpponentController;
   final GameMouseWheelSettingsController? gameMouseWheelSettingsController;
   final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
   final GameFrameRefreshShortcutSettings? gameFrameRefreshShortcutSettings;
@@ -1464,6 +1486,8 @@ class YahagiApp extends StatelessWidget {
                     gameScreenshotController: gameScreenshotController,
                     headerNoticeController: headerNoticeController,
                     gameInfoNoticeController: gameInfoNoticeController,
+                    smartPanelController: smartPanelController,
+                    practiceOpponentController: practiceOpponentController,
                     showDeveloperDiagnostics: showDeveloperDiagnostics,
                     diagnosticController: diagnosticController,
                     telemetryController: telemetryController,
@@ -1749,6 +1773,8 @@ class YahagiShell extends StatefulWidget {
     this.gameScreenshotController,
     this.headerNoticeController,
     this.gameInfoNoticeController,
+    this.smartPanelController,
+    this.practiceOpponentController,
     this.fcdMapController,
     this.questCatalogController,
     this.questProgressRulesController,
@@ -1812,6 +1838,8 @@ class YahagiShell extends StatefulWidget {
   final GameScreenshotController? gameScreenshotController;
   final TopNoticeController? headerNoticeController;
   final GameInfoNoticeController? gameInfoNoticeController;
+  final SmartPanelController? smartPanelController;
+  final PracticeOpponentController? practiceOpponentController;
   final bool showDeveloperDiagnostics;
   final DiagnosticController? diagnosticController;
   final TelemetryController? telemetryController;
@@ -1935,6 +1963,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     );
     widget.kcwikiReportConsumer?.dispose();
     widget.gameInfoNoticeController?.dispose();
+    widget.smartPanelController?.dispose();
+    widget.practiceOpponentController?.dispose();
     _questFilters.dispose();
     _gameModsController.dispose();
     _windowMetricsRecoveryScheduler.dispose();
@@ -3308,6 +3338,10 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                 : null,
                                             questCatalogController:
                                                 widget.questCatalogController,
+                                            smartPanelController:
+                                                widget.smartPanelController,
+                                            practiceOpponentController: widget
+                                                .practiceOpponentController,
                                             hdEditing: _hdEditing,
                                             onHdEditingChanged: (editing) =>
                                                 setState(
@@ -4533,8 +4567,12 @@ class _InformationPanel extends StatefulWidget {
     this.singleModule,
     this.excludedModules = const {},
     this.bottomSafeArea = 0,
+    this.smartPanelController,
+    this.practiceOpponentController,
   });
 
+  final SmartPanelController? smartPanelController;
+  final PracticeOpponentController? practiceOpponentController;
   final bool hd;
   final double bottomSafeArea;
   final QuestCatalogController? questCatalogController;
@@ -4591,6 +4629,7 @@ class _InformationPanelState extends State<_InformationPanel> {
     'quests' => Icons.assignment_outlined,
     'pre_sortie' => Icons.security_outlined,
     'sortie_experience' => Icons.trending_up,
+    'smart' => Icons.dashboard_customize_outlined,
     _ => Icons.dashboard_outlined,
   };
 
@@ -4601,6 +4640,156 @@ class _InformationPanelState extends State<_InformationPanel> {
     } else {
       setState(() => _isEditing = true);
     }
+  }
+
+  LayoutSettingsController get _layout => widget.layoutSettingsController;
+
+  Widget _expeditionCard({
+    required bool collapsed,
+    required VoidCallback onToggleCollapse,
+    VoidCallback? onOpenDisplaySettings,
+    ExpeditionSummaryMode? lockedMode,
+  }) => ExpeditionSummaryCard(
+    showLogo: _layout.moduleShowLogo('expedition'),
+    showTitle: _layout.moduleShowName('expedition'),
+    visible: _layout.moduleDisplayFields('expedition'),
+    onOpenDisplaySettings: onOpenDisplaySettings,
+    controller: widget.gameStateController,
+    collapsed: collapsed,
+    onToggleCollapse: onToggleCollapse,
+    onOpenExpedition: widget.onOpenExpedition,
+    onOpenExpeditionCheck: widget.onOpenExpeditionCheck,
+    lockedMode: lockedMode,
+  );
+
+  Widget _repairCard({
+    required bool collapsed,
+    required VoidCallback onToggleCollapse,
+    VoidCallback? onOpenDisplaySettings,
+    RepairCenterMode? lockedMode,
+  }) => RepairSummaryCard(
+    showLogo: _layout.moduleShowLogo('repair'),
+    showTitle: _layout.moduleShowName('repair'),
+    visible: _layout.moduleDisplayFields('repair'),
+    onOpenDisplaySettings: onOpenDisplaySettings,
+    controller: widget.gameStateController,
+    collapsed: collapsed,
+    onToggleCollapse: onToggleCollapse,
+    onOpenRepair: widget.onOpenRepair,
+    lockedMode: lockedMode,
+  );
+
+  Widget _questsCard({
+    required bool collapsed,
+    required VoidCallback onToggleCollapse,
+    VoidCallback? onOpenDisplaySettings,
+  }) => PinnedQuestsSummary(
+    catalogController: widget.questCatalogController,
+    visible: _layout.moduleDisplayFields('quests'),
+    showLogo: _layout.moduleShowLogo('quests'),
+    showTitle: _layout.moduleShowName('quests'),
+    onOpenDisplaySettings: onOpenDisplaySettings,
+    controller: widget.gameStateController,
+    collapsed: collapsed,
+    onToggleCollapse: onToggleCollapse,
+    onOpenQuest: widget.onOpenQuest,
+  );
+
+  Widget _battleCard({
+    required Key key,
+    required bool collapsed,
+    required VoidCallback onToggleCollapse,
+    VoidCallback? onOpenDisplaySettings,
+  }) => LiveBattleCard(
+    key: key,
+    showLogo: _layout.moduleShowLogo('battle'),
+    showTitle: _layout.moduleShowName('battle'),
+    onOpenDisplaySettings: onOpenDisplaySettings,
+    controller: widget.battleController,
+    showEnemyPortraits:
+        widget.battlePredictionSettingsController?.enemyPortraitsEnabled ??
+        true,
+    showLastFormationHint:
+        widget.battlePredictionSettingsController?.lastFormationHintEnabled ??
+        true,
+    sectionOrder: widget.battlePredictionSettingsController?.sectionOrder,
+    visibleSections: [
+      for (final section in BattlePredictionSection.values)
+        if (_layout.moduleDisplayFields('battle').contains(section.name))
+          section,
+    ],
+    damagePulseMode: widget.safetySettingsController.battleStatusEffects
+        .pulseFilterFor(BattleEffectSurface.prediction),
+    collapsed: collapsed,
+    onToggleCollapse: onToggleCollapse,
+  );
+
+  Widget _preSortieCard({
+    required Key key,
+    required bool collapsed,
+    required VoidCallback onToggleCollapse,
+    VoidCallback? onOpenDisplaySettings,
+  }) => PreSortieCheckSummary(
+    key: key,
+    showLogo: _layout.moduleShowLogo('pre_sortie'),
+    showTitle: _layout.moduleShowName('pre_sortie'),
+    onOpenDisplaySettings: onOpenDisplaySettings,
+    controller: widget.gameStateController,
+    settingsController: _layout,
+    collapsed: collapsed,
+    onToggleCollapse: onToggleCollapse,
+    onOpenFleet: widget.onOpenFleet,
+  );
+
+  // Embedded cards keep their own PageStorage keys so mode switches made in the
+  // smart panel never leak into the standalone cards.
+  Widget _smartStateBody(BuildContext context, SmartPanelState state) {
+    void noop() {}
+    return switch (state) {
+      // Home only needs the timers; the expedition check has its own state.
+      SmartPanelState.home => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _expeditionCard(
+            collapsed: false,
+            onToggleCollapse: noop,
+            lockedMode: ExpeditionSummaryMode.summary,
+          ),
+          _repairCard(
+            collapsed: false,
+            onToggleCollapse: noop,
+            lockedMode: RepairCenterMode.dock,
+          ),
+        ],
+      ),
+      SmartPanelState.sortieCheck => _preSortieCard(
+        key: const PageStorageKey('smart-pre-sortie'),
+        collapsed: false,
+        onToggleCollapse: noop,
+      ),
+      SmartPanelState.battle => _battleCard(
+        key: const PageStorageKey('smart-live-battle'),
+        collapsed: false,
+        onToggleCollapse: noop,
+      ),
+      SmartPanelState.quests => _questsCard(
+        collapsed: false,
+        onToggleCollapse: noop,
+      ),
+      SmartPanelState.expeditionCheck => ExpeditionCheckContent(
+        key: const PageStorageKey('smart-expedition-check'),
+        controller: widget.gameStateController,
+        onOpenDetails: widget.onOpenExpeditionCheck,
+        fleetRequest: widget.smartPanelController?.expeditionFleetRequest,
+      ),
+      SmartPanelState.practice => switch (widget.practiceOpponentController) {
+        final practice? => PracticeOpponentPanel(
+          controller: practice,
+          gameStateController: widget.gameStateController,
+        ),
+        null => const SizedBox.shrink(),
+      },
+    };
   }
 
   @override
@@ -4723,8 +4912,6 @@ class _InformationPanelState extends State<_InformationPanel> {
                       (widget.singleModule != null || !hiddenIds.contains(id)),
                 )
                 .toList();
-            final battleDisplayFields = widget.layoutSettingsController
-                .moduleDisplayFields('battle');
             Widget buildCard(String id) {
               final isCollapsed = tabbed
                   ? false
@@ -4814,16 +5001,9 @@ class _InformationPanelState extends State<_InformationPanel> {
                   collapsed: isCollapsed,
                   onToggleCollapse: editing ? () {} : toggle,
                 ),
-                'expedition' => ExpeditionSummaryCard(
-                  showLogo: widget.layoutSettingsController.moduleShowLogo(
-                    'expedition',
-                  ),
-                  showTitle: widget.layoutSettingsController.moduleShowName(
-                    'expedition',
-                  ),
-                  visible: widget.layoutSettingsController.moduleDisplayFields(
-                    'expedition',
-                  ),
+                'expedition' => _expeditionCard(
+                  collapsed: isCollapsed,
+                  onToggleCollapse: editing ? () {} : toggle,
                   onOpenDisplaySettings: editing
                       ? () => showModuleDisplaySettings(
                           context,
@@ -4831,23 +5011,11 @@ class _InformationPanelState extends State<_InformationPanel> {
                           'expedition',
                         )
                       : null,
-                  controller: widget.gameStateController,
-                  collapsed: isCollapsed,
-                  onToggleCollapse: editing ? () {} : toggle,
-                  onOpenExpedition: widget.onOpenExpedition,
-                  onOpenExpeditionCheck: widget.onOpenExpeditionCheck,
                 ),
 
-                'repair' => RepairSummaryCard(
-                  showLogo: widget.layoutSettingsController.moduleShowLogo(
-                    'repair',
-                  ),
-                  showTitle: widget.layoutSettingsController.moduleShowName(
-                    'repair',
-                  ),
-                  visible: widget.layoutSettingsController.moduleDisplayFields(
-                    'repair',
-                  ),
+                'repair' => _repairCard(
+                  collapsed: isCollapsed,
+                  onToggleCollapse: editing ? () {} : toggle,
                   onOpenDisplaySettings: editing
                       ? () => showModuleDisplaySettings(
                           context,
@@ -4855,10 +5023,6 @@ class _InformationPanelState extends State<_InformationPanel> {
                           'repair',
                         )
                       : null,
-                  controller: widget.gameStateController,
-                  collapsed: isCollapsed,
-                  onToggleCollapse: editing ? () {} : toggle,
-                  onOpenRepair: widget.onOpenRepair,
                 ),
                 'construction' => ConstructionSummaryCard(
                   showLogo: widget.layoutSettingsController.moduleShowLogo(
@@ -4882,17 +5046,9 @@ class _InformationPanelState extends State<_InformationPanel> {
                   onToggleCollapse: editing ? () {} : toggle,
                   onOpenConstruction: widget.onOpenConstruction,
                 ),
-                'quests' => PinnedQuestsSummary(
-                  catalogController: widget.questCatalogController,
-                  visible: widget.layoutSettingsController.moduleDisplayFields(
-                    'quests',
-                  ),
-                  showLogo: widget.layoutSettingsController.moduleShowLogo(
-                    'quests',
-                  ),
-                  showTitle: widget.layoutSettingsController.moduleShowName(
-                    'quests',
-                  ),
+                'quests' => _questsCard(
+                  collapsed: isCollapsed,
+                  onToggleCollapse: editing ? () {} : toggle,
                   onOpenDisplaySettings: editing
                       ? () => showModuleDisplaySettings(
                           context,
@@ -4900,19 +5056,11 @@ class _InformationPanelState extends State<_InformationPanel> {
                           'quests',
                         )
                       : null,
-                  controller: widget.gameStateController,
+                ),
+                'battle' => _battleCard(
+                  key: const PageStorageKey('dashboard-live-battle'),
                   collapsed: isCollapsed,
                   onToggleCollapse: editing ? () {} : toggle,
-                  onOpenQuest: widget.onOpenQuest,
-                ),
-                'battle' => LiveBattleCard(
-                  key: const PageStorageKey('dashboard-live-battle'),
-                  showLogo: widget.layoutSettingsController.moduleShowLogo(
-                    'battle',
-                  ),
-                  showTitle: widget.layoutSettingsController.moduleShowName(
-                    'battle',
-                  ),
                   onOpenDisplaySettings: editing
                       ? () => showModuleDisplaySettings(
                           context,
@@ -4920,38 +5068,11 @@ class _InformationPanelState extends State<_InformationPanel> {
                           'battle',
                         )
                       : null,
-                  controller: widget.battleController,
-                  showEnemyPortraits:
-                      widget
-                          .battlePredictionSettingsController
-                          ?.enemyPortraitsEnabled ??
-                      true,
-                  showLastFormationHint:
-                      widget
-                          .battlePredictionSettingsController
-                          ?.lastFormationHintEnabled ??
-                      true,
-                  sectionOrder:
-                      widget.battlePredictionSettingsController?.sectionOrder,
-                  visibleSections: [
-                    for (final section in BattlePredictionSection.values)
-                      if (battleDisplayFields.contains(section.name)) section,
-                  ],
-                  damagePulseMode: widget
-                      .safetySettingsController
-                      .battleStatusEffects
-                      .pulseFilterFor(BattleEffectSurface.prediction),
+                ),
+                'pre_sortie' => _preSortieCard(
+                  key: const PageStorageKey('dashboard-pre-sortie'),
                   collapsed: isCollapsed,
                   onToggleCollapse: editing ? () {} : toggle,
-                ),
-                'pre_sortie' => PreSortieCheckSummary(
-                  key: const PageStorageKey('dashboard-pre-sortie'),
-                  showLogo: widget.layoutSettingsController.moduleShowLogo(
-                    'pre_sortie',
-                  ),
-                  showTitle: widget.layoutSettingsController.moduleShowName(
-                    'pre_sortie',
-                  ),
                   onOpenDisplaySettings: editing
                       ? () => showModuleDisplaySettings(
                           context,
@@ -4959,11 +5080,6 @@ class _InformationPanelState extends State<_InformationPanel> {
                           'pre_sortie',
                         )
                       : null,
-                  controller: widget.gameStateController,
-                  settingsController: widget.layoutSettingsController,
-                  collapsed: isCollapsed,
-                  onToggleCollapse: editing ? () {} : toggle,
-                  onOpenFleet: widget.onOpenFleet,
                 ),
                 'sortie_experience'
                     when widget.sortieExperienceController != null =>
@@ -4986,6 +5102,25 @@ class _InformationPanelState extends State<_InformationPanel> {
                     collapsed: isCollapsed,
                     onToggleCollapse: editing ? () {} : toggle,
                   ),
+                'smart' => switch (widget.smartPanelController) {
+                  final smart? => SmartPanelCard(
+                    controller: smart,
+                    headerStyle: _layout.smartPanelHeaderStyle,
+                    showLogo: _layout.moduleShowLogo('smart'),
+                    showTitle: _layout.moduleShowName('smart'),
+                    onOpenDisplaySettings: editing
+                        ? () => showModuleDisplaySettings(
+                            context,
+                            widget.layoutSettingsController,
+                            'smart',
+                          )
+                        : null,
+                    collapsed: isCollapsed,
+                    onToggleCollapse: editing ? () {} : toggle,
+                    stateBody: _smartStateBody,
+                  ),
+                  null => const SizedBox.shrink(),
+                },
                 _ => const SizedBox.shrink(),
               };
 
@@ -5135,6 +5270,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                           l10n.briefingTabPreSortie,
                                         'sortie_experience' =>
                                           l10n.sortieExperience,
+                                        'smart' => l10n.smartPanelTitle,
                                         _ => id,
                                       },
                                 icon:
@@ -5154,6 +5290,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                   'quests' => l10n.questBrief,
                                   'pre_sortie' => l10n.preSortieCheck,
                                   'sortie_experience' => l10n.sortieExperience,
+                                  'smart' => l10n.smartPanelTitle,
                                   _ => id,
                                 },
                               ),

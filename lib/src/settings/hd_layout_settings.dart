@@ -40,6 +40,7 @@ class HdLayoutSettings {
     'land_base',
     'pre_sortie',
     'sortie_experience',
+    'smart',
   ];
   static const defaultSidebarOrder = [
     'battle',
@@ -51,6 +52,7 @@ class HdLayoutSettings {
     'quests',
     'pre_sortie',
     'sortie_experience',
+    'smart',
   ];
   final List<HdBottomModule>? portraitModules;
   final List<String>? portraitHiddenModules;

@@ -14,6 +14,7 @@ import 'package:yahagi_kancolle_browser/src/settings/game_display_settings_dialo
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
 import 'package:yahagi_kancolle_browser/src/settings/module_display_settings.dart';
+import 'package:yahagi_kancolle_browser/src/settings/smart_panel_settings.dart';
 
 const _guard = Key('game-safety-input-guard');
 
@@ -36,6 +37,7 @@ void main() {
           '胶囊外观',
           for (final _ in options.keys) '显示内容',
           if (module == 'repair') ...['舰队切换名称', '舰队切换名称'],
+          if (module == 'smart') ...['头部样式', '头部样式', '头部样式', '自动切换'],
         ]);
         expect(h.row('appearance-logo')['label'], 'LOGO');
         expect(h.row('appearance-name')['label'], '名字');
@@ -52,6 +54,9 @@ void main() {
         );
         expect(singleChoiceItems.map((item) => item['id']), [
           if (module == 'repair') ...['fleet-name-custom', 'fleet-name-number'],
+          if (module == 'smart')
+            for (final style in SmartPanelHeaderStyle.values)
+              'smart-header-style-${style.name}',
         ]);
         if (module == 'repair') {
           expect(
@@ -91,6 +96,13 @@ void main() {
           h.port.toggle('fleet-name-number', false);
           expect(h.row('fleet-name-number')['checked'], isTrue);
         }
+        if (module == 'smart') {
+          h.port.toggle('smart-header-style-icons', true);
+          h.port.toggle('smart-auto-switch', false);
+          await tester.pump();
+          expect(h.settings.smartPanelHeaderStyle, SmartPanelHeaderStyle.icons);
+          expect(h.settings.smartPanelAutoSwitch, isFalse);
+        }
         h.port.reset();
         await tester.pump();
         expect(h.settings.moduleShowLogo(module), isTrue);
@@ -104,6 +116,13 @@ void main() {
             h.settings.repairFleetSelectorLabelMode,
             FleetSelectorLabelMode.customName,
           );
+        }
+        if (module == 'smart') {
+          expect(
+            h.settings.smartPanelHeaderStyle,
+            SmartPanelHeaderStyle.dropdown,
+          );
+          expect(h.settings.smartPanelAutoSwitch, isTrue);
         }
         h.port.finish();
         await tester.pumpAndSettle();

@@ -9,6 +9,19 @@ import '../layout/flat_style.dart';
 import '../layout/panel_style.dart';
 import 'fleet_ui_strings.dart';
 
+/// Renders descendant [DashboardCard]s as bare content so another card can host
+/// them: only the title badge and [DashboardCard.trailing] mode switch survive.
+class DashboardCardEmbedScope extends InheritedWidget {
+  const DashboardCardEmbedScope({super.key, required super.child});
+
+  static bool isEmbedded(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DashboardCardEmbedScope>() !=
+      null;
+
+  @override
+  bool updateShouldNotify(DashboardCardEmbedScope oldWidget) => false;
+}
+
 class DashboardCard extends StatelessWidget {
   const DashboardCard({
     super.key,
@@ -26,6 +39,7 @@ class DashboardCard extends StatelessWidget {
     this.collapseButtonKey,
     this.headerAction,
     this.collapsedSummary,
+    this.onTitleTap,
   });
 
   final String title;
@@ -42,12 +56,19 @@ class DashboardCard extends StatelessWidget {
   final Key? collapseButtonKey;
   final Widget? headerAction;
 
+  /// Makes the logo, title and badge one tap target while expanded; the
+  /// callback receives that region's context to anchor a menu.
+  final ValueChanged<BuildContext>? onTitleTap;
+
   /// 保留调用方传入的折叠摘要；当前标题不再展示摘要文字。
   final String? collapsedSummary;
 
   @override
   Widget build(BuildContext context) {
     final flat = PanelStyleScope.isFlat(context);
+    if (DashboardCardEmbedScope.isEmbedded(context)) {
+      return _embedded(context, flat);
+    }
     final palette = AppPalette.of(context);
     final tabbed =
         DashboardPresentationScope.isTabbed(context) &&
@@ -87,7 +108,7 @@ class DashboardCard extends StatelessWidget {
             if (tabbed &&
                 (headerAction != null ||
                     (!collapsed && (titleBadge != null || trailing != null))))
-              _tabbedHeaderControls()
+              _tabbedHeaderControls(context)
             else if (!tabbed)
               LayoutBuilder(
                 builder: (context, constraints) {
@@ -130,39 +151,36 @@ class DashboardCard extends StatelessWidget {
                           : constraints.maxWidth,
                       child: Row(
                         children: [
-                          if (showLogo) ...[
-                            IconTheme(
-                              data: IconThemeData(
-                                size: 16,
-                                color: appColor(context, Color(0xffd4a85f)),
-                              ),
-                              child: icon,
-                            ),
-                            if (showTitle) const SizedBox(width: 6),
-                          ],
+                          if (showLogo && !showTitle) _cardLogo(context),
                           if (showTitle)
                             Expanded(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      alignment: Alignment.centerLeft,
-                                      child: Text(
-                                        title,
-                                        style: appTextStyle(
-                                          context,
-                                          _titleStyle(false),
+                              child: _titleTapTarget(
+                                context,
+                                Row(
+                                  children: [
+                                    if (showLogo) ...[
+                                      _cardLogo(context),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Flexible(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          title,
+                                          style: appTextStyle(
+                                            context,
+                                            _titleStyle(false),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  if (!collapsed && titleBadge != null) ...[
-                                    const SizedBox(width: 8),
-                                    titleBadge!,
+                                    if (!collapsed && titleBadge != null) ...[
+                                      const SizedBox(width: 8),
+                                      titleBadge!,
+                                    ],
                                   ],
-                                ],
+                                ),
                               ),
                             )
                           else ...[
@@ -191,27 +209,74 @@ class DashboardCard extends StatelessWidget {
     );
   }
 
+  Widget _embedded(BuildContext context, bool flat) {
+    final hasHeader = titleBadge != null || trailing != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasHeader)
+          SizedBox(
+            height: flat ? flatHeaderHeight : null,
+            child: Row(
+              children: [
+                ?titleBadge,
+                const Spacer(),
+                if (trailing != null)
+                  FittedBox(fit: BoxFit.scaleDown, child: trailing),
+              ],
+            ),
+          ),
+        child,
+      ],
+    );
+  }
+
   // The enclosing tab already names the module. Keep only its controls here,
   // using their natural height and width so larger text is never scaled down.
-  Widget _tabbedHeaderControls() => SingleChildScrollView(
-    key: const PageStorageKey('dashboard-card-tab-controls-scroll'),
-    scrollDirection: Axis.horizontal,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!collapsed && titleBadge != null) ...[
-          titleBadge!,
-          if (trailing != null || headerAction != null)
-            const SizedBox(width: 8),
+  // A tappable title is itself a control (the smart panel's state menu), so it
+  // survives as the menu's anchor.
+  Widget _tabbedHeaderControls(BuildContext context) {
+    final badge = collapsed ? null : titleBadge;
+    final lead = onTitleTap == null
+        ? badge
+        : _titleTapTarget(
+            context,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showTitle)
+                  Text(
+                    title,
+                    style: appTextStyle(
+                      context,
+                      _titleStyle(PanelStyleScope.isFlat(context)),
+                    ),
+                  ),
+                if (showTitle && badge != null) const SizedBox(width: 8),
+                ?badge,
+              ],
+            ),
+          );
+    return SingleChildScrollView(
+      key: const PageStorageKey('dashboard-card-tab-controls-scroll'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (lead != null) ...[
+            lead,
+            if (trailing != null || headerAction != null)
+              const SizedBox(width: 8),
+          ],
+          if (!collapsed && trailing != null) ...[
+            trailing!,
+            if (headerAction != null) const SizedBox(width: 3),
+          ],
+          ?headerAction,
         ],
-        if (!collapsed && trailing != null) ...[
-          trailing!,
-          if (headerAction != null) const SizedBox(width: 3),
-        ],
-        ?headerAction,
-      ],
-    ),
-  );
+      ),
+    );
+  }
 
   // Scaling the whole row would shrink the title whenever one child (badge,
   // switcher, gear) is taller than the 24dp header, so only that child scales.
@@ -256,44 +321,52 @@ class DashboardCard extends StatelessWidget {
     Widget Function(Widget, double, AlignmentGeometry) fit,
     double trailingMaxWidth,
   ) {
+    final logo = IconTheme(
+      data: IconThemeData(size: 13, color: appColor(context, flatAccentColor)),
+      child: icon,
+    );
     return Row(
       children: [
-        if (showLogo) ...[
-          IconTheme(
-            data: IconThemeData(
-              size: 13,
-              color: appColor(context, flatAccentColor),
-            ),
-            child: icon,
-          ),
-          if (showTitle) const SizedBox(width: 6),
-        ],
+        if (showLogo && !showTitle) logo,
         if (showTitle)
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                mainAxisSize: MainAxisSize.min,
+            child: _titleTapTarget(
+              context,
+              Row(
                 children: [
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: appTextStyle(context, _titleStyle(true)),
+                  if (showLogo) ...[logo, const SizedBox(width: 6)],
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: appTextStyle(context, _titleStyle(true)),
+                            ),
+                          ),
+                          if (!collapsed && titleBadge != null) ...[
+                            const SizedBox(width: 8),
+                            // Rigid so the title shrinks first (a Flexible badge would
+                            // cap the title at half too); the cap stops it overflowing
+                            // once the title is gone.
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: math.max(
+                                  0,
+                                  (constraints.maxWidth - 8) / 2,
+                                ),
+                              ),
+                              child: fit(titleBadge!, 22, Alignment.centerLeft),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
-                  if (!collapsed && titleBadge != null) ...[
-                    const SizedBox(width: 8),
-                    // Rigid so the title shrinks first (a Flexible badge would
-                    // cap the title at half too); the cap stops it overflowing
-                    // once the title is gone.
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: math.max(0, (constraints.maxWidth - 8) / 2),
-                      ),
-                      child: fit(titleBadge!, 22, Alignment.centerLeft),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -347,26 +420,32 @@ class DashboardCard extends StatelessWidget {
     children: [
       Row(
         children: [
-          if (showLogo) ...[
-            IconTheme(
-              data: IconThemeData(
-                size: 16,
-                color: appColor(context, Color(0xffd4a85f)),
-              ),
-              child: icon,
-            ),
-            if (showTitle) const SizedBox(width: 6),
-          ],
           Expanded(
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (showTitle)
-                  Text(title, style: appTextStyle(context, _titleStyle(false))),
-                if (!collapsed && titleBadge != null) titleBadge!,
-              ],
+            child: _titleTapTarget(
+              context,
+              Row(
+                children: [
+                  if (showLogo) ...[
+                    _cardLogo(context),
+                    if (showTitle) const SizedBox(width: 6),
+                  ],
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (showTitle)
+                          Text(
+                            title,
+                            style: appTextStyle(context, _titleStyle(false)),
+                          ),
+                        if (!collapsed && titleBadge != null) titleBadge!,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           ?headerAction,
@@ -384,6 +463,28 @@ class DashboardCard extends StatelessWidget {
         ),
     ],
   );
+
+  Widget _cardLogo(BuildContext context) => IconTheme(
+    data: IconThemeData(size: 16, color: appColor(context, Color(0xffd4a85f))),
+    child: icon,
+  );
+
+  Widget _titleTapTarget(BuildContext context, Widget child) {
+    final onTap = onTitleTap;
+    if (onTap == null ||
+        collapsed ||
+        DashboardEditingScope.isEditing(context)) {
+      return child;
+    }
+    return Builder(
+      builder: (region) => GestureDetector(
+        key: const Key('dashboard-card-title-tap'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onTap(region),
+        child: child,
+      ),
+    );
+  }
 
   String _collapseLabel(BuildContext context) => collapsed
       ? fleetText(context, '展开$title')

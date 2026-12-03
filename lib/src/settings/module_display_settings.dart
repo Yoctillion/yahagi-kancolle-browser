@@ -7,6 +7,7 @@ import '../layout/panel_style.dart';
 import 'fleet_display_options.dart';
 import 'layout_settings_controller.dart';
 import 'game_display_settings_dialog.dart';
+import 'smart_panel_settings.dart';
 
 FleetSelectorLabelMode _repairFleetSelectorLabelMode =
     FleetSelectorLabelMode.customName;
@@ -81,6 +82,54 @@ Widget displaySettingsGear(
   );
 }
 
+const _smartHeaderStyleLabels = {
+  SmartPanelHeaderStyle.dropdown: FleetUiKeys.smartHeaderDropdown,
+  SmartPanelHeaderStyle.tabs: FleetUiKeys.smartHeaderTabs,
+  SmartPanelHeaderStyle.icons: FleetUiKeys.smartHeaderIcons,
+};
+
+List<Widget> _smartPanelOptions(
+  BuildContext context,
+  LayoutSettingsController controller,
+) {
+  Widget section(String label) => Text(
+    fleetText(context, label),
+    style: TextStyle(
+      color: Theme.of(context).colorScheme.primary,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+  return [
+    const SizedBox(height: 12),
+    Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant),
+    const SizedBox(height: 8),
+    section(FleetUiKeys.smartHeaderStyle),
+    const SizedBox(height: 4),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final entry in _smartHeaderStyleLabels.entries)
+          ChoiceChip(
+            key: Key('smart-header-style-${entry.key.name}'),
+            label: Text(fleetText(context, entry.value)),
+            selected: controller.smartPanelHeaderStyle == entry.key,
+            showCheckmark: false,
+            onSelected: (_) => controller.setSmartPanelHeaderStyle(entry.key),
+          ),
+      ],
+    ),
+    const SizedBox(height: 4),
+    SwitchListTile(
+      key: const Key('smart-auto-switch'),
+      contentPadding: EdgeInsets.zero,
+      title: section(FleetUiKeys.smartAutoSwitch),
+      value: controller.smartPanelAutoSwitch,
+      onChanged: controller.setSmartPanelAutoSwitch,
+    ),
+  ];
+}
+
 Future<void> showModuleDisplaySettings(
   BuildContext context,
   LayoutSettingsController controller,
@@ -98,6 +147,10 @@ Future<void> showModuleDisplaySettings(
         controller.setRepairFleetSelectorLabelMode(
           FleetSelectorLabelMode.customName,
         ),
+      if (module == 'smart') ...[
+        controller.setSmartPanelHeaderStyle(SmartPanelHeaderStyle.dropdown),
+        controller.setSmartPanelAutoSwitch(true),
+      ],
     ]);
   }
 
@@ -129,6 +182,18 @@ Future<void> showModuleDisplaySettings(
             ? FleetSelectorLabelMode.customName
             : FleetSelectorLabelMode.number,
       );
+    }
+    if (module == 'smart') {
+      if (id == 'smart-auto-switch') {
+        return controller.setSmartPanelAutoSwitch(
+          !controller.smartPanelAutoSwitch,
+        );
+      }
+      for (final style in SmartPanelHeaderStyle.values) {
+        if (id == 'smart-header-style-${style.name}') {
+          return controller.setSmartPanelHeaderStyle(style);
+        }
+      }
     }
     return Future<void>.value();
   }
@@ -197,6 +262,22 @@ Future<void> showModuleDisplaySettings(
             controller.repairFleetSelectorLabelMode ==
                 FleetSelectorLabelMode.number,
             singleChoice: true,
+          ),
+        ],
+        if (module == 'smart') ...[
+          for (final entry in _smartHeaderStyleLabels.entries)
+            item(
+              'smart-header-style-${entry.key.name}',
+              FleetUiKeys.smartHeaderStyle,
+              entry.value,
+              controller.smartPanelHeaderStyle == entry.key,
+              singleChoice: true,
+            ),
+          item(
+            'smart-auto-switch',
+            FleetUiKeys.smartAutoSwitch,
+            FleetUiKeys.smartAutoSwitch,
+            controller.smartPanelAutoSwitch,
           ),
         ],
       ];
@@ -319,6 +400,8 @@ Future<void> showModuleDisplaySettings(
                         ],
                       ),
                     ],
+                    if (module == 'smart')
+                      ..._smartPanelOptions(context, controller),
                     if (module == 'repair') ...[
                       const SizedBox(height: 12),
                       Divider(

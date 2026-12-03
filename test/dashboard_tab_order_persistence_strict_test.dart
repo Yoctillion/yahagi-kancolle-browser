@@ -32,6 +32,7 @@ void main() {
           'quests',
           'pre_sortie',
           'sortie_experience',
+          'smart',
         ],
         [
           'pre_sortie',
@@ -42,10 +43,12 @@ void main() {
           'land_base',
           'expedition',
           'repair',
+          'smart',
           'quests',
         ],
         [
           'sortie_experience',
+          'smart',
           'pre_sortie',
           'construction',
           'battle',
@@ -126,6 +129,7 @@ void main() {
         'construction',
         'pre_sortie',
         'sortie_experience',
+        'smart',
       ]);
       expect(restored.dashboardDisplayMode, DashboardDisplayMode.tabs);
       await restored.setDashboardCardOrder(restored.dashboardCardOrder);

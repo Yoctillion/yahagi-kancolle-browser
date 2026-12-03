@@ -220,6 +220,12 @@ void main() {
     // Each entry is intentionally shared: product/game terminology, numerals,
     // protocol names, or a language self-name. Adding a key requires review.
     const reviewedZhHant = <String>{
+      // Admiral ranks below 少将 share the same Han spelling in both scripts.
+      'practiceRank5',
+      'practiceRank6',
+      'practiceRank7',
+      'practiceRank8',
+      'practiceRank10',
       // Transport results use the same S/A rank notation in both scripts.
       'fleetTransportRankValues',
       // Paired transport values contain only numbers and parentheses.
@@ -431,6 +437,13 @@ void main() {
       'themeClassicDark',
     };
     const reviewedJa = <String>{
+      // In-game admiral ranks use the same kanji in Japanese.
+      'practiceRank2',
+      'practiceRank3',
+      'practiceRank4',
+      'practiceRank5',
+      'practiceRank6',
+      'practiceRank8',
       // Transport results use the same S/A rank notation in Japanese.
       'fleetTransportRankValues',
       // Paired transport values contain only numbers and parentheses.
