@@ -4672,6 +4672,7 @@ class _InformationPanelState extends State<_InformationPanel> {
     'pre_sortie' => Icons.security_outlined,
     'sortie_experience' => Icons.trending_up,
     'smart' => Icons.dashboard_customize_outlined,
+    'items' => Icons.inventory_2_outlined,
     _ => Icons.dashboard_outlined,
   };
 
@@ -5333,6 +5334,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                         'sortie_experience' =>
                                           l10n.sortieExperience,
                                         'smart' => l10n.smartPanelTitle,
+                                        'items' => l10n.itemPanelTitle,
                                         _ => id,
                                       },
                                 icon:
@@ -5353,6 +5355,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                                   'pre_sortie' => l10n.preSortieCheck,
                                   'sortie_experience' => l10n.sortieExperience,
                                   'smart' => l10n.smartPanelTitle,
+                                  'items' => l10n.itemPanelTitle,
                                   _ => id,
                                 },
                               ),
