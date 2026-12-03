@@ -33,7 +33,9 @@ Visit [GitHub Releases](https://github.com/yamatosaki/yahagi-kancolle-browser/re
 | Platform | Availability and notes |
 | --- | --- |
 | Android | The main version maintained by this project. Download and install the APK from the releases page. |
-| iOS | A third-party IPA port by [Kutinana](https://github.com/Kutinana) is available on the releases page. See the relevant release notes for installation instructions, supported features, and maintenance status. |
+| iOS | A third-party port by [Kutinana](https://github.com/Kutinana). Download the IPA from the [releases page](https://github.com/yamatosaki/yahagi-kancolle-browser/releases) to sideload it, or install through the [TestFlight public beta](https://testflight.apple.com/join/WWU4StEm). See the relevant release notes for installation instructions, supported features, and maintenance status. |
+
+To use the TestFlight public beta, install Apple's official TestFlight app first. Available places and validity periods are as shown on the invitation page or in TestFlight.
 
 When updating on Android, follow the release notes and install over the existing app where possible. Before uninstalling, clearing app data, or changing devices, export any logbook and fleet records you want to keep.
 
@@ -185,7 +187,7 @@ Companion records are primarily stored on your device, without requiring a separ
 | Item | How data is handled |
 | --- | --- |
 | Logbook and fleet records | Stored locally; exported, restored, or synced to a selected document folder at the user's request. |
-| Anonymous device and usage statistics | Uses TelemetryDeck. Enabled by default and can be disabled in settings. |
+| Anonymous device and usage statistics | Uses TelemetryDeck for anonymous device information and usage statistics, including the current rendering mode. Enabled by default and can be disabled in settings. |
 | KCWiki data contribution | Disabled by default; users may enable it when supported by the app version and configuration. |
 | Diagnostic files | Saved manually or sent through the system share sheet by the user. The app does not upload diagnostic files automatically. |
 
@@ -207,7 +209,7 @@ When reporting an issue, please include the app version, device model, operating
 
 Yahagi is developed as an open-source project. Issues and pull requests are welcome, including feature improvements, compatibility testing, documentation, and localization.
 
-See [Building and verification](BUILDING.en.md) to build from source or run tests. Before contributing, read the [contribution guide](CONTRIBUTING.en.md) and [security policy](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md).
+See [Building and verification](BUILDING.en.md) to build from source, run tests, or build an APK with GitHub Actions in your fork. For UI, resource, and independent app changes, see [Customization and development](CUSTOMIZING.en.md). Before contributing, read the [contribution guide](CONTRIBUTING.en.md) and [security policy](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md).
 
 The source code is licensed under the [MIT License](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/LICENSE). See [THIRD_PARTY_NOTICES](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/THIRD_PARTY_NOTICES) for third-party fonts, dependencies, and assets.
 

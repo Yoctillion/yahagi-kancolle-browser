@@ -16,7 +16,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.9-beta.6+26
+# Public release sequence: 1.10, 1.11, 1.12; Flutter keeps the zero patch.
+# User-facing version: 1.10. Every distributed build increments the code.
+version: 1.10.0+50
 
 environment:
   sdk: ^3.12.2
@@ -87,10 +89,13 @@ flutter:
     - assets/data/quests-scn.json
     - assets/data/quests-meta.json
     - assets/data/quest-progress-goals.json
+    - assets/data/quest-progress-meta.json
     - assets/data/poi-quest-LICENSE.txt
+    - assets/fonts/HarmonyOS-Sans-LICENSE.txt
     - assets/data/improvement/
     - assets/data/development/
     - assets/data/game_resource_static_catalog.json
+    - assets/data/master_ship_names.json
     - assets/data/game_resource_baseline_manifest.json.gz
     - assets/data/sortie_map_catalog.json
     - assets/data/enemy_catalog.json
@@ -162,6 +167,10 @@ flutter:
     - family: HarmonyOS_Sans
       fonts:
         - asset: assets/fonts/HarmonyOS_Sans.ttf
+    - family: HarmonyOS_Sans_Condensed
+      fonts:
+        - asset: assets/fonts/HarmonyOS_Sans_Condensed_Bold.ttf
+          weight: 700
 flutter_icons:
   android: true
   ios: false

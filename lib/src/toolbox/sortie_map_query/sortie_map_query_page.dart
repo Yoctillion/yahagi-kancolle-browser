@@ -9,6 +9,7 @@ import '../../fleet/ship_portrait.dart';
 import '../../game_state/game_state.dart';
 import '../../localization/game_name_localizations.dart';
 import '../../layout/adaptive_layout.dart';
+import '../../widgets/app_segmented_style.dart';
 import 'sortie_map_catalog.dart';
 import 'sortie_map_catalog_controller.dart';
 import 'enemy_catalog.dart';
@@ -43,6 +44,8 @@ class SortieMapQueryPage extends StatefulWidget {
 }
 
 class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
+  final _routePanelKey = GlobalKey();
+  final _scrollStorage = PageStorageBucket();
   Future<SortieMapCatalogData>? _catalogFuture;
   String? _selectedMapId;
   String? _selectedNodePoint;
@@ -95,7 +98,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
       : (widget.catalogLoader ?? SortieMapCatalog.loadAsset)();
 
   void _onCatalogChanged() {
-    if (!mounted) return;
+    if (!mounted || (!widget.visible && _catalogFuture == null)) return;
     setState(() => _catalogFuture = _loadCatalog());
   }
 
@@ -157,10 +160,10 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.visible) return const SizedBox.shrink();
+    if (_catalogFuture == null) return const SizedBox.shrink();
 
     final strings = SortieMapQueryStrings.of(context);
-    return ColoredBox(
+    final content = ColoredBox(
       color: appColor(context, const Color(0xff091923)),
       child: FutureBuilder<SortieMapCatalogData>(
         future: _catalogFuture,
@@ -188,6 +191,13 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
           }
           return _buildCatalog(context, catalog, strings);
         },
+      ),
+    );
+    return TickerMode(
+      enabled: widget.visible,
+      child: Offstage(
+        offstage: !widget.visible,
+        child: PageStorage(bucket: _scrollStorage, child: content),
       ),
     );
   }
@@ -236,6 +246,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
           resolveCachedImage: widget.catalogController?.resolveCachedImage,
         );
         final route = _RoutePanel(
+          key: _routePanelKey,
           map: map,
           selectedNode: node,
           strings: strings,
@@ -244,6 +255,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
           resolveCachedImage: widget.catalogController?.resolveCachedImage,
         );
         final detail = _NodeDetailPanel(
+          mapId: map.id,
           node: node,
           strings: strings,
           compact: compact,
@@ -267,7 +279,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
             textScaler: textScaler,
           );
           return _scrollableContentWithAttribution(
-            key: const Key('sortie-map-wide-portrait-layout'),
+            storageId: 'sortie-map-wide-portrait-layout',
             strings: strings,
             content: Padding(
               padding: EdgeInsets.all(gap),
@@ -295,7 +307,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
 
         if (verticalWorkspace) {
           return _scrollableContentWithAttribution(
-            key: const Key('sortie-map-portrait-layout'),
+            storageId: 'sortie-map-portrait-layout',
             strings: strings,
             content: Padding(
               padding: const EdgeInsets.all(10),
@@ -351,7 +363,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
                       ))
                   .clamp(0.0, availableHeight);
           return _scrollableContentWithAttribution(
-            key: const Key('sortie-map-tablet-scroll'),
+            storageId: 'sortie-map-tablet-scroll',
             strings: strings,
             content: SizedBox(
               height: contentHeight,
@@ -422,7 +434,7 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
           contentHeight - outerPadding * 2,
         );
         return _scrollableContentWithAttribution(
-          key: const Key('sortie-map-wide-scroll'),
+          storageId: 'sortie-map-wide-scroll',
           strings: strings,
           content: SizedBox(
             height: contentHeight,
@@ -475,12 +487,13 @@ class _SortieMapQueryPageState extends State<SortieMapQueryPage> {
 const double _attributionFooterHeight = 22;
 
 Widget _scrollableContentWithAttribution({
-  required Key key,
+  required String storageId,
   required Widget content,
   required SortieMapQueryStrings strings,
-}) {
-  return CustomScrollView(
-    key: key,
+}) => KeyedSubtree(
+  key: PageStorageKey(storageId),
+  child: CustomScrollView(
+    key: Key(storageId),
     slivers: [
       SliverToBoxAdapter(
         child: Builder(
@@ -514,8 +527,8 @@ Widget _scrollableContentWithAttribution({
         ),
       ),
     ],
-  );
-}
+  ),
+);
 
 class _OverviewPanel extends StatelessWidget {
   const _OverviewPanel({
@@ -542,6 +555,7 @@ class _OverviewPanel extends StatelessWidget {
       return _Panel(
         key: const Key('sortie-map-overview'),
         child: SingleChildScrollView(
+          key: const PageStorageKey('sortie-map-overview-scroll'),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
@@ -555,6 +569,7 @@ class _OverviewPanel extends StatelessWidget {
                       _PanelHeading(strings.selectMap, compact: compact),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
+                        barrierDismissible: false,
                         key: const Key('sortie-map-selector'),
                         initialValue: map.id,
                         isExpanded: true,
@@ -676,6 +691,7 @@ class _OverviewPanel extends StatelessWidget {
           _PanelHeading(strings.selectMap, compact: compact),
           SizedBox(height: compact ? 6 : 10),
           DropdownButtonFormField<String>(
+            barrierDismissible: false,
             key: const Key('sortie-map-selector'),
             initialValue: map.id,
             isExpanded: true,
@@ -767,13 +783,17 @@ class _OverviewPanel extends StatelessWidget {
 
     return _Panel(
       key: const Key('sortie-map-overview'),
-      child: SingleChildScrollView(child: content),
+      child: SingleChildScrollView(
+        key: const PageStorageKey('sortie-map-overview-scroll'),
+        child: content,
+      ),
     );
   }
 }
 
 class _RoutePanel extends StatelessWidget {
   const _RoutePanel({
+    super.key,
     required this.map,
     required this.selectedNode,
     required this.strings,
@@ -810,6 +830,7 @@ class _RoutePanel extends StatelessWidget {
           child: _Panel(
             key: const Key('sortie-map-route'),
             child: SingleChildScrollView(
+              key: const PageStorageKey('sortie-map-route-scroll'),
               padding: EdgeInsets.all(padding),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -850,6 +871,7 @@ class _RoutePanel extends StatelessWidget {
                     )
                   else
                     SingleChildScrollView(
+                      key: const PageStorageKey('sortie-map-nodes-scroll'),
                       scrollDirection: Axis.horizontal,
                       child: Row(
                         children: [
@@ -889,6 +911,7 @@ double _routePanelDesiredHeight({
 
 class _NodeDetailPanel extends StatelessWidget {
   const _NodeDetailPanel({
+    required this.mapId,
     required this.node,
     required this.strings,
     required this.compact,
@@ -897,6 +920,7 @@ class _NodeDetailPanel extends StatelessWidget {
     required this.enemyCatalog,
   });
 
+  final String mapId;
   final SortieMapNode? node;
   final SortieMapQueryStrings strings;
   final bool compact;
@@ -925,6 +949,7 @@ class _NodeDetailPanel extends StatelessWidget {
     return _Panel(
       key: const Key('sortie-map-detail'),
       child: SingleChildScrollView(
+        key: PageStorageKey((mapId, node?.point)),
         padding: EdgeInsets.all(compact ? 8 : 12),
         child: node == null
             ? Text(
@@ -1451,18 +1476,14 @@ class _NodeButton extends StatelessWidget {
             dimension: 32,
             child: Material(
               key: Key('sortie-map-node-visual-${node.point}'),
-              color: appColor(
-                context,
-                selected ? const Color(0xff8a6628) : const Color(0xff132d3b),
-              ),
+              color: selected
+                  ? AppSegmentedStyle.selectedBackground(context)
+                  : appColor(context, const Color(0xff132d3b)),
               shape: CircleBorder(
                 side: BorderSide(
-                  color: appColor(
-                    context,
-                    selected
-                        ? const Color(0xff8a6628)
-                        : const Color(0xff3b5c6c),
-                  ),
+                  color: selected
+                      ? AppSegmentedStyle.selectedBorder(context)
+                      : appColor(context, const Color(0xff3b5c6c)),
                 ),
               ),
               child: InkWell(
@@ -1479,12 +1500,9 @@ class _NodeButton extends StatelessWidget {
                         if (node.isBoss) ...[
                           Icon(
                             Icons.flag,
-                            color: appColor(
-                              context,
-                              selected
-                                  ? const Color(0xffffdc88)
-                                  : const Color(0xffdce9ee),
-                            ),
+                            color: selected
+                                ? AppSegmentedStyle.foreground(context, true)
+                                : appColor(context, const Color(0xffdce9ee)),
                             size: 11,
                           ),
                           const SizedBox(width: 1),
@@ -1495,7 +1513,7 @@ class _NodeButton extends StatelessWidget {
                             context,
                             TextStyle(
                               color: selected
-                                  ? const Color(0xffffdc88)
+                                  ? AppSegmentedStyle.foreground(context, true)
                                   : const Color(0xffdce9ee),
                               fontSize: 10,
                               fontWeight: FontWeight.w900,

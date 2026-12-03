@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_models.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_query_page.dart';
 import 'package:yahagi_kancolle_browser/src/toolbox/sortie_map_query/sortie_map_selection_store.dart';
+import 'package:yahagi_kancolle_browser/src/widgets/app_segmented_style.dart';
 
 void main() {
   testWidgets('tablet landscape enlarges route without shrinking node detail', (
@@ -289,7 +291,7 @@ void main() {
   });
 
   for (final localeAndLabel in const <(Locale, String)>[
-    (Locale('ja'), '正確な編成'),
+    (Locale('ja'), '性能・装備データが一致'),
     (Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'), '精確配置'),
   ]) {
     testWidgets('enemy details localize for ${localeAndLabel.$1}', (
@@ -522,11 +524,17 @@ void main() {
     expect(tester.getSize(nodeButton).width, greaterThanOrEqualTo(44));
     expect(tester.getSize(nodeButton).height, greaterThanOrEqualTo(44));
     expect(tester.getSize(nodeVisual), const Size(32, 32));
-    expect(tester.widget<Material>(nodeVisual).color, const Color(0xff8a6628));
+    expect(
+      tester.widget<Material>(nodeVisual).color,
+      AppSegmentedStyle.selectedBackground(tester.element(nodeVisual)),
+    );
     final nodeLabel = tester.widget<Text>(
       find.descendant(of: nodeVisual, matching: find.text('A')),
     );
-    expect(nodeLabel.style?.color, const Color(0xffffdc88));
+    expect(
+      nodeLabel.style?.color,
+      AppSegmentedStyle.foreground(tester.element(nodeVisual), true),
+    );
     final nextVisual = tester.getRect(
       find.byKey(const Key('sortie-map-node-visual-基地空袭')),
     );
@@ -1103,7 +1111,9 @@ void main() {
       tester
           .widget<Material>(find.byKey(const Key('sortie-map-node-visual-A')))
           .color,
-      const Color(0xff8a6628),
+      AppSegmentedStyle.selectedBackground(
+        tester.element(find.byKey(const Key('sortie-map-node-visual-A'))),
+      ),
     );
 
     await tester.tap(find.byKey(const Key('sortie-map-node-D')));
@@ -1119,7 +1129,9 @@ void main() {
       tester
           .widget<Material>(find.byKey(const Key('sortie-map-node-visual-D')))
           .color,
-      const Color(0xff8a6628),
+      AppSegmentedStyle.selectedBackground(
+        tester.element(find.byKey(const Key('sortie-map-node-visual-D'))),
+      ),
     );
   });
 
@@ -1158,7 +1170,9 @@ void main() {
       tester
           .widget<Material>(find.byKey(const Key('sortie-map-node-visual-A')))
           .color,
-      const Color(0xff8a6628),
+      AppSegmentedStyle.selectedBackground(
+        tester.element(find.byKey(const Key('sortie-map-node-visual-A'))),
+      ),
     );
   });
 
@@ -1174,7 +1188,9 @@ void main() {
       tester
           .widget<Material>(find.byKey(const Key('sortie-map-node-visual-A')))
           .color,
-      const Color(0xff8a6628),
+      AppSegmentedStyle.selectedBackground(
+        tester.element(find.byKey(const Key('sortie-map-node-visual-A'))),
+      ),
     );
   });
 
@@ -1193,7 +1209,9 @@ void main() {
       tester
           .widget<Material>(find.byKey(const Key('sortie-map-node-visual-X')))
           .color,
-      const Color(0xff8a6628),
+      AppSegmentedStyle.selectedBackground(
+        tester.element(find.byKey(const Key('sortie-map-node-visual-X'))),
+      ),
     );
   });
 
@@ -1317,6 +1335,87 @@ void main() {
     expect(find.text('难度：★★'), findsOneWidget);
     expect(find.byKey(const ValueKey('sortie-map-viewer-1-2')), findsOneWidget);
   });
+
+  for (final rotate in [false, true]) {
+    testWidgets(
+      'retains route transform and enemy details after ${rotate ? 'rotation' : 'hiding'}',
+      (tester) async {
+        const landscape = Size(900, 400);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = landscape;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        final selectionStore = _MemorySortieMapSelectionStore();
+        Future<SortieMapCatalogData> loader() async => _catalog;
+
+        Widget app({required bool visible}) => MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SortieMapQueryPage(
+              visible: visible,
+              catalogLoader: loader,
+              selectionStore: selectionStore,
+            ),
+          ),
+        );
+
+        await tester.pumpWidget(app(visible: true));
+        await tester.pumpAndSettle();
+
+        final viewer = find.byKey(const ValueKey('sortie-map-viewer-1-1'));
+        final transform = find
+            .descendant(of: viewer, matching: find.byType(Transform))
+            .first;
+        final detailScroll = find
+            .descendant(
+              of: find.byKey(const Key('sortie-map-detail')),
+              matching: find.byType(Scrollable),
+            )
+            .first;
+        ScrollPosition detailPosition() =>
+            tester.state<ScrollableState>(detailScroll).position;
+
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            kind: PointerDeviceKind.mouse,
+            position: tester.getCenter(viewer),
+            scrollDelta: const Offset(0, -120),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final savedTransform = tester.widget<Transform>(transform).transform;
+        expect(savedTransform.getMaxScaleOnAxis(), greaterThan(1));
+        expect(savedTransform.getTranslation().length, greaterThan(0));
+        final savedOffset = detailPosition().maxScrollExtent;
+        expect(savedOffset, greaterThan(0));
+        detailPosition().jumpTo(savedOffset);
+        await tester.pumpAndSettle();
+
+        if (rotate) {
+          tester.view.physicalSize = const Size(430, 844);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('sortie-map-portrait-layout')),
+            findsOneWidget,
+          );
+          expect(tester.widget<Transform>(transform).transform, savedTransform);
+          tester.view.physicalSize = landscape;
+        } else {
+          await tester.pumpWidget(app(visible: false));
+          await tester.pumpAndSettle();
+          expect(viewer, findsNothing);
+          await tester.pumpWidget(app(visible: true));
+        }
+        await tester.pumpAndSettle();
+
+        expect(tester.widget<Transform>(transform).transform, savedTransform);
+        expect(detailPosition().pixels, closeTo(savedOffset, .1));
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 }
 
 Future<void> _pumpAt(

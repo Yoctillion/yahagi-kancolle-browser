@@ -33,7 +33,9 @@
 | 플랫폼 | 다운로드 및 안내 |
 | --- | --- |
 | Android | 이 프로젝트에서 주로 유지·관리하는 버전입니다. 릴리스 페이지에서 APK를 다운로드해 설치할 수 있습니다. |
-| iOS | [Kutinana](https://github.com/Kutinana) 님이 제작한 서드파티 이식판 IPA를 릴리스 페이지에서 제공합니다. 설치 방법, 지원 기능 및 유지·관리 현황은 해당 버전의 릴리스 설명을 확인해 주세요. |
+| iOS | [Kutinana](https://github.com/Kutinana) 님이 제작한 서드파티 이식판입니다. [릴리스 페이지](https://github.com/yamatosaki/yahagi-kancolle-browser/releases)에서 IPA를 다운로드해 사이드로드하거나 [TestFlight 공개 테스트](https://testflight.apple.com/join/WWU4StEm)를 통해 설치할 수 있습니다. 설치 방법, 지원 기능 및 유지·관리 현황은 해당 버전의 릴리스 설명을 확인해 주세요. |
+
+TestFlight 공개 테스트를 이용하려면 먼저 Apple 공식 TestFlight 앱을 설치하세요. 참여 가능 인원과 유효 기간은 초대 페이지 또는 TestFlight에 표시된 내용을 기준으로 합니다.
 
 Android 버전을 업데이트할 때는 릴리스 설명에 따라 기존 앱 위에 설치하는 방법을 우선 이용해 주세요. 앱을 삭제하거나 앱 데이터를 지우거나 기기를 바꾸기 전에는 보관할 항해 일지와 편성 기록을 먼저 내보내세요.
 
@@ -185,7 +187,7 @@ DMM 접속 외에도 실험적인 OOI 서드파티 접속 경로를 제공합니
 | 항목 | 데이터 처리 방식 |
 | --- | --- |
 | 항해 일지 및 편성 기록 | 기기에 저장되며, 사용자가 내보내기, 복원 또는 지정한 문서 폴더로의 동기화를 선택합니다. |
-| 익명 기기 및 사용 통계 | TelemetryDeck을 사용합니다. 기본으로 활성화되어 있으며 설정에서 끌 수 있습니다. |
+| 익명 기기 및 사용 통계 | TelemetryDeck으로 기기 정보와 현재 렌더링 모드 등 익명 사용 통계를 수집합니다. 기본으로 활성화되어 있으며 설정에서 끌 수 있습니다. |
 | KCWiki 데이터 기여 | 기본으로 비활성화되어 있습니다. 버전과 설정이 지원하는 경우 사용자가 활성화 여부를 선택할 수 있습니다. |
 | 진단 파일 | 사용자가 직접 저장하거나 시스템 공유 창을 통해 전송하며, 앱은 진단 파일을 자동으로 업로드하지 않습니다. |
 
@@ -207,7 +209,7 @@ DMM 접속 외에도 실험적인 OOI 서드파티 접속 경로를 제공합니
 
 ヤハギ는 오픈 소스로 개발됩니다. Issue와 Pull Request를 통한 기능 개선, 호환성 테스트, 문서 작성 및 현지화 기여를 환영합니다.
 
-소스 코드 빌드 및 테스트 실행 방법은 [소스 코드 빌드 및 검증](BUILDING.ko.md)을 참고하세요. 개발에 참여하기 전에 [기여 안내](CONTRIBUTING.ko.md)와 [보안 정책](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md)을 읽어 주세요.
+소스 코드 빌드, 테스트, Fork의 GitHub Actions를 이용한 APK 빌드 방법은 [소스 코드 빌드 및 검증](BUILDING.ko.md)을 참고하세요. UI, 리소스와 독립 앱 변경은 [커스터마이징 안내 (English)](CUSTOMIZING.en.md)를 참고하세요. 개발에 참여하기 전에 [기여 안내](CONTRIBUTING.ko.md)와 [보안 정책](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/SECURITY.md)을 읽어 주세요.
 
 프로젝트 소스 코드는 [MIT License](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/LICENSE)를 따릅니다. 서드파티 글꼴, 의존성 및 리소스에 관한 설명은 [THIRD_PARTY_NOTICES](https://github.com/yamatosaki/yahagi-kancolle-browser/blob/master/THIRD_PARTY_NOTICES)를 확인하세요.
 

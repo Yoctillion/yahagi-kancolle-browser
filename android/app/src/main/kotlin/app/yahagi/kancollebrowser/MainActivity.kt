@@ -1,10 +1,12 @@
 package app.yahagi.kancollebrowser
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -27,8 +29,10 @@ import android.view.ViewGroup
 import android.view.PixelCopy
 import android.view.ViewTreeObserver
 import android.view.WindowManager
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.annotation.RequiresApi
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -62,8 +66,19 @@ import app.yahagi.kancollebrowser.browser.GameResourceCacheStore
 import app.yahagi.kancollebrowser.browser.HttpUrlConnectionGameResourceFetcher
 import app.yahagi.kancollebrowser.browser.OriginCookieManagerChannel
 import app.yahagi.kancollebrowser.browser.GameResourceCacheManager
+import app.yahagi.kancollebrowser.browser.GameStartupActivityTracker
 import app.yahagi.kancollebrowser.browser.GameResourceDownloadCoordinator
 import app.yahagi.kancollebrowser.browser.GameResourceNetworkMonitor
+import app.yahagi.kancollebrowser.browser.KanxyVpnMonitor
+import app.yahagi.kancollebrowser.browser.KanxyDiskResourceCache
+import app.yahagi.kancollebrowser.browser.KanxyHttpImageCache
+import app.yahagi.kancollebrowser.browser.KanxyHttpProxyMonitor
+import app.yahagi.kancollebrowser.browser.KanxyWebSocketObserver
+import app.yahagi.kancollebrowser.browser.KanxyWebViewCachePolicy
+import app.yahagi.kancollebrowser.browser.KanxyGameRouteState
+import app.yahagi.kancollebrowser.browser.KanxyResourceRoute
+import app.yahagi.kancollebrowser.browser.hasEnabledKanxy
+import app.yahagi.kancollebrowser.browser.isLoopbackHttpProxy
 import app.yahagi.kancollebrowser.capture.GameCaptureBridge
 import app.yahagi.kancollebrowser.capture.ScreenshotCaptureAttempt
 import app.yahagi.kancollebrowser.capture.ScreenshotCapturePolicy
@@ -75,15 +90,19 @@ import app.yahagi.kancollebrowser.capture.ScreenshotExportWorker
 import app.yahagi.kancollebrowser.capture.writeScreenshotExport
 import app.yahagi.kancollebrowser.capture.ScreenshotViewCandidate
 import app.yahagi.kancollebrowser.composition.CompositionImageHandler
+import app.yahagi.kancollebrowser.fleet.ShipPortraitChannel
 import app.yahagi.kancollebrowser.backup.RecordBackupHandler
 import app.yahagi.kancollebrowser.fonts.CustomFontManager
 import app.yahagi.kancollebrowser.diagnostics.DiagnosticExportDirectoryHost
 import app.yahagi.kancollebrowser.diagnostics.DiagnosticDirectoryPickerUi
 import app.yahagi.kancollebrowser.diagnostics.DiagnosticPickerSystemBars
 import app.yahagi.kancollebrowser.diagnostics.DiagnosticPlatformHandler
+import app.yahagi.kancollebrowser.diagnostics.KanxyDiagnosticChannel
+import app.yahagi.kancollebrowser.diagnostics.KanxyDiagnosticStatus
 import app.yahagi.kancollebrowser.nativewebview.ActivityNativeGameWebViewHostOperations
 import app.yahagi.kancollebrowser.nativewebview.ActivityWebViewHost
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWebViewChannel
+import app.yahagi.kancollebrowser.nativewebview.NativeGameWarningDialogChannel
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWebViewActivityAttachment
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWebViewEngineChannels
 import app.yahagi.kancollebrowser.nativewebview.NativeGameWebViewLifecycleObserver
@@ -94,6 +113,7 @@ import app.yahagi.kancollebrowser.nativewebview.NativeWebViewStartupGuard
 import app.yahagi.kancollebrowser.nativewebview.SharedPreferencesNativeWebViewStartupStore
 import app.yahagi.kancollebrowser.notification.AppNotificationManager
 import app.yahagi.kancollebrowser.notification.NotificationProgressService
+import app.yahagi.kancollebrowser.notification.NotificationRecoveryReceiver
 import app.yahagi.kancollebrowser.display.DisplayCornerChannel
 import app.yahagi.kancollebrowser.navigation.AppNavigationChannel
 import app.yahagi.kancollebrowser.mods.GameModManager
@@ -101,9 +121,14 @@ import app.yahagi.kancollebrowser.subtitles.ShipSubtitleBridge
 import java.io.File
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
+import java.net.Proxy
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExportDirectoryHost {
     private var pendingNotificationPermissionResult: MethodChannel.Result? = null
@@ -142,7 +167,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
 
     override fun onResume() {
         super.onResume()
+        kanxyVpnMonitor?.refresh()
+        restoreGameWebViewAudio(force = true)
+        gameWindowLayoutChannel?.refresh()
+        nativeGameWarningDialogChannel?.setForeground(true)
         gameSurfacesResumed = true
+        resetKanxyHttpImageCache()
+        reconcileKanxyGameRoute()
         gameFrameRateManager?.setForeground(true)
         nativeWebViewStartup?.setForeground(true)
         gameSurfaceRecoveryTrigger.onResume()
@@ -151,10 +182,21 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             scheduleGameSurfaceRecovery(reason)
         }
         applyPreferredUiRefreshRate()
+        NotificationRecoveryReceiver.restoreInBackground(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            restoreGameWebViewAudio(force = true)
+            gameWindowLayoutChannel?.refresh()
+        }
     }
 
     override fun onPause() {
+        nativeGameWarningDialogChannel?.setForeground(false)
         gameSurfacesResumed = false
+        kanxyHttpImageCache = null
         gameFrameRateManager?.setForeground(false)
         nativeWebViewStartup?.setForeground(false)
         gameSurfaceRecoveryTrigger.onPause()
@@ -171,6 +213,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         newConfig: Configuration,
     ) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        gameWindowLayoutChannel?.refresh()
         gameSurfaceRecoveryTrigger.onMultiWindowModeChanged(isInMultiWindowMode)
     }
 
@@ -179,11 +222,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        gameWindowLayoutChannel?.refresh()
         gameSurfaceRecoveryTrigger.onPictureInPictureModeChanged(isInPictureInPictureMode)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        gameWindowLayoutChannel?.refresh()
         gameSurfaceRecoveryTrigger.onConfigurationChanged()
         applyPreferredUiRefreshRate()
     }
@@ -210,6 +255,8 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         const val GAME_SCREENSHOT_CHANNEL = "app.yahagi.kancollebrowser/game_screenshot"
         const val GAME_FRAME_RATE_CHANNEL = "app.yahagi.kancollebrowser/game_frame_rate"
         const val GAME_FRAME_RELOAD_CHANNEL = "app.yahagi.kancollebrowser/game_frame_reload"
+        const val GAME_STARTUP_ACTIVITY_CHANNEL = "app.yahagi.kancollebrowser/game_startup_activity"
+        const val GAME_STARTUP_CHECK_PREFERENCE = "flutter.game.startupCheck"
         const val BATTLE_DAMAGE_ALERT_CHANNEL = "app.yahagi.kancollebrowser/battle_damage_alert"
         const val NOTIFICATION_CHANNEL = "app.yahagi.kancollebrowser/notification"
         const val BACKGROUND_GAME_RETENTION_CHANNEL =
@@ -220,18 +267,63 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         const val SCREENSHOT_PERMISSION_REQUEST = 2406
         const val DIAGNOSTIC_DIRECTORY_REQUEST = 2407
         val NATIVE_WEB_VIEW_MAIN_HANDLER by lazy { Handler(Looper.getMainLooper()) }
+        // A recreated Activity must share the generation and index with any finishing requests.
+        var retainedKanxyDiskCache: KanxyDiskResourceCache? = null
     }
 
     private var gameCaptureBridge: GameCaptureBridge? = null
-    private var webViewProxyManager: WebViewProxyManager? = null
+    @Volatile private var kanxyWebSocketObserver: KanxyWebSocketObserver? = null
+    @Volatile private var kanxyDiagnosticChannel: KanxyDiagnosticChannel? = null
+    @Volatile private var kanxyVpnMonitor: KanxyVpnMonitor? = null
+    private var kanxyHttpProxyMonitor: KanxyHttpProxyMonitor? = null
+    private var verifiedKanxyHttpProxy: Proxy? = null
+    @Volatile private var kanxyHttpProxyConfigured = false
+    @Volatile private var kanxyResourceRoute: KanxyResourceRoute? = null
+    @Volatile private var resourceRouteGeneration = 0L
+    @Volatile private var publishedResourceProxy: Proxy? = null
+    @Volatile private var kanxyHttpImageCache: KanxyHttpImageCache? = null
+    @Volatile private var kanxyHttpImageCacheWebView: WebView? = null
+    private var kanxyCacheClearOperation: Any? = null
+    private val kanxyHttpImageCacheDetachListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) = Unit
+
+        override fun onViewDetachedFromWindow(view: View) {
+            if (view === kanxyHttpImageCacheWebView) setKanxyHttpImageCacheWebView(null)
+        }
+    }
+    private var kanxyGameRoute = KanxyGameRouteState()
+    private var latestKanxyGameRoute: Pair<Int, Map<String, Any>>? = null
+    private var shipPortraitChannel: ShipPortraitChannel? = null
+    private val kanxyWebViewCache = KanxyWebViewCachePolicy<WebView>(
+        freshCacheMode = WebSettings.LOAD_NO_CACHE,
+        readCacheMode = { it.settings.cacheMode },
+        writeCacheMode = { view, mode -> view.settings.cacheMode = mode },
+        clearMemoryCache = { it.clearCache(false) },
+    )
+    @Volatile private var webViewProxyManager: WebViewProxyManager? = null
     private var gadgetBypassManager: GadgetBypassManager? = null
     private var gameFrameRateManager: GameFrameRateManager? = null
     private var gameMouseWheelChannel: GameMouseWheelChannel? = null
     private var gameFullscreenChannel: GameFullscreenChannel? = null
+    private var gameWindowLayoutChannel: GameWindowLayoutChannel? = null
     private var appNavigationChannel: MethodChannel? = null
     private var displayCornerChannel: MethodChannel? = null
     private var gameFrameReloadManager: GameFrameReloadManager? = null
     private var gameFrameReloadChannel: MethodChannel? = null
+    private var gameStartupActivityChannel: MethodChannel? = null
+    private val gameStartupPreferences by lazy {
+        getSharedPreferences(GameRenderingModeHcppPolicy.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    }
+    private val gameStartupActivitySetting = GameStartupActivityTracker.Setting {
+        try {
+            gameStartupPreferences.getBoolean(GAME_STARTUP_CHECK_PREFERENCE, true)
+        } catch (_: ClassCastException) {
+            true
+        }
+    }
+    private val gameStartupPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null || key == GAME_STARTUP_CHECK_PREFERENCE) gameStartupActivitySetting.refresh()
+    }
     private var gameModManager: GameModManager? = null
     private var shipSubtitleBridge: ShipSubtitleBridge? = null
     private var gameModChannel: MethodChannel? = null
@@ -292,6 +384,8 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
     private var nativeWebViewStartupTimeout: Runnable? = null
     private var nativeWebViewStartup: NativeWebViewActivityStartupCoordinator? = null
     private var nativeGameWebViewHost: ActivityWebViewHost? = null
+    private val gameWebViewAudioState = GameWebViewAudioState<WebView>()
+    private var nativeGameWarningDialogChannel: NativeGameWarningDialogChannel? = null
     private var activityRestartRequested = false
     private var nativeGameWebViewChannel: NativeGameWebViewChannel? = null
     private var nativeGameWebViewAttachment: NativeGameWebViewActivityAttachment? = null
@@ -309,6 +403,9 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             },
             lifecycleObserver = object : NativeGameWebViewLifecycleObserver {
                 override fun onCreated() {
+                    // The replacement must inherit the last effective audio
+                    // target while it is still blank, before its first load.
+                    restoreGameWebViewAudio()
                     runCatching { shipSubtitleBridge?.ensureInstalled() }
                     // The native host is now discoverable under decorView. Reapply
                     // the existing request client stack to this single WebView.
@@ -319,8 +416,14 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 }
 
                 override fun onPageStarted() {
+                    resetKanxyHttpImageCache()
+                    kanxyWebSocketObserver?.onPageStarted(nativeGameWebViewHost?.currentWebView)
                     // Keep the current canvas binding until the new document is
                     // positively classified as game or web by the injected script.
+                    // Its URL can be unchanged on reload; a fit in the old
+                    // document must not absorb the new document's fit request.
+                    fixedCanvasScaleApplier.cancel()
+                    fixedCanvasScalePolicy.reset()
                 }
 
                 override fun onPageFinished() {
@@ -328,8 +431,16 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 }
 
                 override fun onRenderProcessGone() {
+                    setKanxyHttpImageCacheWebView(null)
+                    kanxyWebSocketObserver?.detach()
                     gameCaptureBridge?.onRenderProcessGone()
                     nativeWebViewStartup?.onRenderProcessGone()
+                }
+
+                override fun onDestroyed() {
+                    setKanxyHttpImageCacheWebView(null)
+                    kanxyWebSocketObserver?.detach()
+                    kanxyWebViewCache.update(null, null)
                 }
 
                 override fun onCreateFailed() {
@@ -341,6 +452,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        gameStartupPreferences.registerOnSharedPreferenceChangeListener(gameStartupPreferenceListener)
+        gameStartupActivitySetting.refresh()
+        disposeKanxyIntegration()
+        val diagnosticsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DIAGNOSTICS_CHANNEL)
+        val kanxyDiagnostics = KanxyDiagnosticChannel(diagnosticsChannel)
+        kanxyDiagnosticChannel = kanxyDiagnostics
+        kanxyWebSocketObserver = KanxyWebSocketObserver(kanxyDiagnostics::record)
         shipSubtitleBridge?.dispose()
         shipSubtitleBridge = ShipSubtitleBridge(
             this,
@@ -389,6 +507,12 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         gameMouseWheelChannel = GameMouseWheelChannel(flutterEngine)
         gameFullscreenChannel?.dispose()
         gameFullscreenChannel = GameFullscreenChannel(this, flutterEngine)
+        gameWindowLayoutChannel?.dispose()
+        gameWindowLayoutChannel = GameWindowLayoutChannel(this, flutterEngine)
+        nativeGameWarningDialogChannel?.dispose()
+        nativeGameWarningDialogChannel = NativeGameWarningDialogChannel(this, flutterEngine) {
+            nativeGameWebViewHost?.currentWebView
+        }
 
         compositionImageHandler?.dispose()
         val imageHandler = CompositionImageHandler(
@@ -437,16 +561,21 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             }
         }
         
-        webViewProxyManager = WebViewProxyManager(context)
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            PROXY_CHANNEL,
-        ).setMethodCallHandler(webViewProxyManager)
         val resourceCacheRoot = File(filesDir, "game_resource_cache")
+        val kanxyCacheRoot = File(filesDir, "kanxy_resource_cache")
+        val kanxyDiskCache = retainedKanxyDiskCache ?: KanxyDiskResourceCache(
+            GameResourceCacheStore(
+                kanxyCacheRoot,
+                GameResourceCacheIndex(File(kanxyCacheRoot, "index.json")),
+                maxBytes = 512L * 1024 * 1024,
+                reliableFileIdentity = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+            ),
+        ).also { retainedKanxyDiskCache = it }
         val resourceEngine = GameResourceCacheEngine(
             GameResourceCacheStore(
                 resourceCacheRoot,
                 GameResourceCacheIndex(File(resourceCacheRoot, "index.json")),
+                reliableFileIdentity = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
                 policyProvider = {
                     if (gameResourceCacheMode == GameResourceCacheMode.TEMPORARY) {
                         GameResourceCachePolicy(
@@ -462,18 +591,27 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             ),
             HttpUrlConnectionGameResourceFetcher(
                 proxyProvider = {
-                    webViewProxyManager?.currentNativeProxy() ?: java.net.Proxy.NO_PROXY
+                    if (isKanxyVpnActive()) null else webViewProxyManager?.currentNativeProxy()
                 },
                 temporaryDirectory = cacheDir.resolve("resource-downloads"),
             ),
-        ) { gameResourceCacheMode }
+            kanxyHttpImageCache = ::currentKanxyHttpImageCache,
+            resourceRouteGeneration = { resourceRouteGeneration },
+            kanxyDiskCache = kanxyDiskCache,
+        ) {
+            // The proxy manager publishes its effective proxy before calling us to reconcile caches.
+            if (useFreshGameResources() || isKanxyVpnActive() ||
+                webViewProxyManager?.currentNativeProxy() != publishedResourceProxy
+            ) GameResourceCacheMode.NONE else gameResourceCacheMode
+        }
         gameResourceCacheEngine = resourceEngine
         val resourceNetworkMonitor = GameResourceNetworkMonitor(context)
         val resourceCoordinator = GameResourceDownloadCoordinator(
             resourceEngine,
             { gameResourceCacheMode },
             File(resourceCacheRoot, "download_state.json"),
-            resourceNetworkMonitor::state,
+            networkProvider = resourceNetworkMonitor::state,
+            preloadBlockedByProxy = ::useFreshGameResources,
         )
         val resourceManager = GameResourceCacheManager(
             resourceEngine,
@@ -487,6 +625,47 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         )
         resourceNetworkMonitor.start(resourceCoordinator::onNetworkChanged)
         gameResourceCacheManager = resourceManager
+        val httpMonitor = KanxyHttpProxyMonitor(
+            CoroutineScope(Dispatchers.Main.immediate),
+            isKanxyInstalled = { packageManager.hasEnabledKanxy() },
+            onChanged = { proxy ->
+                if (kanxyHttpProxyMonitor != null) {
+                    verifiedKanxyHttpProxy = proxy
+                    if (updateKanxyResourceRoute()) resourceCoordinator.onNetworkChanged()
+                }
+            },
+            onDiagnostic = kanxyDiagnostics::record,
+        )
+        kanxyHttpProxyMonitor = httpMonitor
+        webViewProxyManager = WebViewProxyManager(context) { proxy ->
+            if (kanxyHttpProxyMonitor === httpMonitor) {
+                val configured = isLoopbackHttpProxy(proxy) && packageManager.hasEnabledKanxy()
+                val cachePolicyChanged = kanxyHttpProxyConfigured != configured
+                kanxyHttpProxyConfigured = configured
+                if (cachePolicyChanged || publishedResourceProxy != proxy) resourceRouteGeneration++
+                val routeChanged = updateKanxyResourceRoute()
+                publishedResourceProxy = proxy
+                if (cachePolicyChanged && !routeChanged) configureKanxyWebView()
+                if (routeChanged || cachePolicyChanged) {
+                    resourceCoordinator.onNetworkChanged()
+                }
+                httpMonitor.setProxy(proxy)
+            }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PROXY_CHANNEL,
+        ).setMethodCallHandler(webViewProxyManager)
+        shipPortraitChannel = ShipPortraitChannel(flutterEngine.dartExecutor.binaryMessenger, false)
+        val kanxyMonitor = KanxyVpnMonitor(this) { active ->
+            Log.i("YahagiKanxy", "Kanxy VPN resource routing active=$active")
+            // The monitor only reports the initial sample or a changed Android VPN network.
+            kanxyGameRoute.observe(active, renewActive = active)
+            if (updateKanxyResourceRoute(refreshVpn = active)) resourceCoordinator.onNetworkChanged()
+            reconcileKanxyGameRoute()
+        }
+        kanxyVpnMonitor = kanxyMonitor
+        kanxyMonitor.start()
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             GAME_RESOURCE_CACHE_CHANNEL,
@@ -639,11 +818,14 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                     result.success(null)
                 }
                 "openSystemNotificationSettings" -> {
-                    startActivity(
+                    val settingsIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                             putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                        },
-                    )
+                        }
+                    } else {
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                    }
+                    startActivity(settingsIntent)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -677,11 +859,26 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             }
         }
 
-        diagnosticPlatformHandler = DiagnosticPlatformHandler(applicationContext, this)
-        MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            DIAGNOSTICS_CHANNEL,
-        ).setMethodCallHandler(diagnosticPlatformHandler)
+        val diagnosticHandler = DiagnosticPlatformHandler(applicationContext, this)
+        diagnosticPlatformHandler = diagnosticHandler
+        diagnosticsChannel.setMethodCallHandler { call, result ->
+            if (call.method != "setKanxyRecording") {
+                diagnosticHandler.onMethodCall(call, result)
+            } else {
+                val enabled = call.arguments as? Boolean
+                if (enabled == null) {
+                    result.error("invalid_request", null, null)
+                } else {
+                    val starting = enabled && !kanxyDiagnostics.recording
+                    kanxyDiagnostics.setRecording(enabled)
+                    if (starting) {
+                        kanxyDiagnostics.record(kanxyRouteDiagnostic())
+                        kanxyHttpProxyMonitor?.diagnosticStatus?.let(kanxyDiagnostics::record)
+                    }
+                    result.success(null)
+                }
+            }
+        }
 
         val captureChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -704,6 +901,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                         )
                         return@setMethodCallHandler
                     }
+                    configureKanxyWebView()
                     gameCaptureBridge?.configure(enabled, script, result)
                         ?: result.error(
                             "capture_unavailable",
@@ -726,6 +924,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                     setFixedCanvasScaling(contentWidth, contentHeight, result)
                 }
                 "releaseFixedCanvas" -> releaseFixedCanvasScaling(result)
+                "cancelPendingFit" -> {
+                    // Navigation invalidates calibration without releasing the
+                    // current game binding or changing its viewport settings.
+                    fixedCanvasScaleApplier.cancel()
+                    fixedCanvasScalePolicy.reset()
+                    result.success(null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -753,24 +958,97 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             flutterEngine.dartExecutor.binaryMessenger,
             GAME_FRAME_RELOAD_CHANNEL,
         )
-        val frameReloadBridge = AndroidGameFrameReloadBridge(this) { result ->
+        val frameReloadBridge = AndroidGameFrameReloadBridge(
+            this,
+            onFrameReloadDispatch = { webView ->
+                resetKanxyHttpImageCache()
+                startupActivityTracker(webView)?.startFrameReload()
+            },
+        ) { result ->
             frameReloadChannel.invokeMethod("shortcutResult", result)
+        }
+        gameStartupActivityChannel?.setMethodCallHandler(null)
+        gameStartupActivityChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            GAME_STARTUP_ACTIVITY_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method != "snapshot") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val nativeActivity = (call.arguments as? Map<*, *>)?.get("nativeActivity") as? Boolean
+                if (nativeActivity == null) {
+                    result.error("invalid_arguments", "nativeActivity must be a bool.", null)
+                    return@setMethodCallHandler
+                }
+                if (!gameStartupActivitySetting.enabled) {
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
+                val webView = startupActivityWebView(nativeActivity)
+                result.success(webView?.let(::startupActivityTracker)?.snapshot()?.toMap())
+            }
         }
         val frameReloadManager = GameFrameReloadManager(frameReloadBridge)
         gameFrameReloadManager = frameReloadManager
         gameFrameReloadChannel = frameReloadChannel
+        latestKanxyGameRoute?.let { frameReloadChannel.invokeMethod("kanxyRouteChanged", it.second) }
+        var pendingKanxyReload: Pair<Int, Any>? = null
         frameReloadChannel.setMethodCallHandler { call, result ->
-            // Both WebView hosts already await this configure call before their
-            // first real navigation. Install the dormant subtitle bridge here
-            // without adding another startup wait to the Dart navigation path.
+            if (call.method == "clearKanxyCacheAndReload") {
+                clearKanxyCacheAndReload(kanxyDiskCache, frameReloadBridge, result)
+                return@setMethodCallHandler
+            }
+            if (call.method == "cancelKanxyGameFrameReload") {
+                if (pendingKanxyReload?.first == call.argument<Int>("generation")) {
+                    pendingKanxyReload = null
+                }
+                result.success(null)
+                return@setMethodCallHandler
+            }
+            if (call.method == "reloadKanxyGameFrame") {
+                val generation = call.argument<Int>("generation")
+                if (generation == null || pendingKanxyReload != null) {
+                    result.success("blocked")
+                    return@setMethodCallHandler
+                }
+                val request = generation to Any()
+                pendingKanxyReload = request
+                frameReloadBridge.reloadWhen(
+                    canDispatch = {
+                        val httpSelected = kanxyHttpProxyConfigured && !isKanxyVpnActive()
+                        val verifiedHttp = kanxyResourceRoute?.proxy
+                        val httpReady = verifiedHttp != null && verifiedHttp == webViewProxyManager?.currentNativeProxy()
+                        pendingKanxyReload === request &&
+                            (!httpSelected || httpReady) &&
+                            kanxyGameRoute.canReload(generation, httpSelected) &&
+                            gameSurfacesResumed && !isFinishing && !isDestroyed &&
+                            (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || !isInPictureInPictureMode) &&
+                            gameAudioWebViews().singleOrNull()?.isShown == true
+                    },
+                    beforeDispatch = {
+                        // An iframe reload can reuse the old main.js from Blink's RAM cache.
+                        gameAudioWebViews().singleOrNull()?.clearCache(false)
+                    },
+                ) { status, _ ->
+                    if (pendingKanxyReload === request) pendingKanxyReload = null
+                    Log.i("YahagiKanxy", "Game route refresh generation=$generation result=$status")
+                    result.success(status)
+                }
+                return@setMethodCallHandler
+            }
+            // Both WebView hosts await this call before first navigation. Bind
+            // the document-start bridges and the Kanxy script fallback here.
             if (call.method == "configure") {
-                runCatching { shipSubtitleBridge?.ensureInstalled() }
+                runCatching { ensureGadgetBypassWrap() }
+                latestKanxyGameRoute?.let { frameReloadChannel.invokeMethod("kanxyRouteChanged", it.second) }
             }
             frameReloadManager.onMethodCall(call, result)
         }
         disposeGameMods()
         var lastPortraitToken: String? = null
-        val mods = GameModManager(this, frameReloadBridge) {
+        val mods = GameModManager(this, frameReloadBridge, kanxyRoute = { kanxyResourceRoute }) {
             installGadgetBypassLayoutListener()
             ensureGadgetBypassWrap()
             val token = gameModManager?.portraitToken()
@@ -789,6 +1067,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
     }
 
     override fun onDestroy() {
+        gameStartupPreferences.unregisterOnSharedPreferenceChangeListener(gameStartupPreferenceListener)
+        kanxyWebSocketObserver?.retireLegacyWebView(nativeGameWebViewHost?.currentWebView)
+        disposeKanxyIntegration()
+        gameWindowLayoutChannel?.dispose()
+        gameWindowLayoutChannel = null
+        nativeGameWarningDialogChannel?.dispose()
+        nativeGameWarningDialogChannel = null
         fixedCanvasScaleApplier.cancel()
         disposeCustomFonts()
         disposeGameMods()
@@ -829,6 +1114,8 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         gameFrameReloadManager = null
         gameFrameReloadChannel?.setMethodCallHandler(null)
         gameFrameReloadChannel = null
+        gameStartupActivityChannel?.setMethodCallHandler(null)
+        gameStartupActivityChannel = null
         diagnosticPlatformHandler?.dispose()
         diagnosticPlatformHandler = null
         recordBackupHandler?.dispose()
@@ -857,6 +1144,13 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        gameStartupPreferences.unregisterOnSharedPreferenceChangeListener(gameStartupPreferenceListener)
+        kanxyWebSocketObserver?.retireLegacyWebView(nativeGameWebViewHost?.currentWebView)
+        disposeKanxyIntegration()
+        gameWindowLayoutChannel?.dispose()
+        gameWindowLayoutChannel = null
+        nativeGameWarningDialogChannel?.dispose()
+        nativeGameWarningDialogChannel = null
         fixedCanvasScaleApplier.cancel()
         disposeCustomFonts()
         disposeGameMods()
@@ -872,6 +1166,8 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         gameFrameReloadManager = null
         gameFrameReloadChannel?.setMethodCallHandler(null)
         gameFrameReloadChannel = null
+        gameStartupActivityChannel?.setMethodCallHandler(null)
+        gameStartupActivityChannel = null
         disposeCompositionImageHandler()
         val nativeChannel = nativeGameWebViewChannel
         val nativeAttachment = nativeGameWebViewAttachment
@@ -954,6 +1250,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 contentRoot,
                 nativeChannel.eventSinkFor(nativeAttachment),
                 ::applyNativeGamePresentation,
+                startupChecksEnabled = { gameStartupActivitySetting.enabled },
             )
         } catch (error: Exception) {
             startup.onCreateFailed()
@@ -1077,25 +1374,23 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
     }
 
     private fun ensureGadgetBypassWrap() {
+        // PlatformView discovery must work even without the request wrapper.
+        // Successful same-view layout callbacks are coalesced by the state.
+        restoreGameWebViewAudio()
         runCatching { shipSubtitleBridge?.ensureInstalled() }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        configureKanxyWebView()
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return
         val manager = gadgetBypassManager ?: return
         if (!manager.enabled && gameResourceCacheMode == GameResourceCacheMode.NONE && gameModManager == null) return
 
-        val webViews = mutableListOf<WebView>()
-        collectWebViews(window.decorView, webViews)
-        if (webViews.size != 1) {
-            if (webViews.size > 1) {
-                Log.w("GadgetBypass", "resource cache wrapper skipped: ${webViews.size} WebViews found")
-            }
-            return
-        }
-        val webView = webViews.single()
+        val webView = gameAudioWebViews().singleOrNull() ?: return
 
-        val current = webView.webViewClient ?: return
+        val current = WebViewCompat.getWebViewClient(webView)
         if (current is GadgetBypassWebViewClient && current.ownerToken === gadgetBypassClientOwner) return
         val originalClient = if (current is GadgetBypassWebViewClient) current.originalClient else current
 
+        // AndroidX 1.16 exposes this documented feature but omits it from its StringDef.
+        @SuppressLint("WrongConstant")
         val cookieInterceptSupported = runCatching {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.COOKIE_INTERCEPT)) false
             else {
@@ -1115,13 +1410,28 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             GadgetBypassWebViewClient(
                 original = originalClient,
                 engine = manager.engine,
-                isEnabled = { manager.enabled },
+                isEnabled = { manager.enabled && !kanxyHttpProxyConfigured },
                 endpoint = { manager.endpoint },
                 gameResourceEngine = gameResourceCacheEngine,
                 cookiesIncludedInRequestHeaders = cookieInterceptSupported,
                 modResourceInterceptor = { url, method, headers -> gameModManager?.intercept(url, method, headers) },
+                useFreshGameResources = ::useFreshGameResources,
+                ownsKanxyHttpImageCache = { view -> view === kanxyHttpImageCacheWebView },
+                needsKanxyScriptFallback = { view -> kanxyWebSocketObserver?.needsScriptFallback(view) == true },
+                isKanxyDiagnosticsEnabled = { kanxyDiagnosticChannel?.recording == true },
+                onKanxyMainScript = { status -> kanxyDiagnosticChannel?.record(status) },
                 ownerToken = gadgetBypassClientOwner,
-            ),
+                onDocumentStarted = { view ->
+                    if (view !== nativeGameWebViewHost?.currentWebView) {
+                        if (view === kanxyHttpImageCacheWebView) resetKanxyHttpImageCache()
+                        kanxyWebSocketObserver?.onPageStarted(view)
+                    }
+                    if (view === boundWebView) {
+                        fixedCanvasScaleApplier.cancel()
+                        fixedCanvasScalePolicy.reset()
+                    }
+                },
+            ).apply { startupActivityTracker = GameStartupActivityTracker(gameStartupActivitySetting) },
         )
     }
 
@@ -1137,10 +1447,11 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
     }
 
     private fun restoreGadgetBypassClient() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return
         val webViews = mutableListOf<WebView>()
         collectWebViews(window.decorView, webViews)
         for (webView in webViews) {
-            val current = webView.webViewClient
+            val current = WebViewCompat.getWebViewClient(webView)
             if (current is GadgetBypassWebViewClient) {
                 Log.d("GadgetBypass", "restoring original WebViewClient")
                 webView.setWebViewClient(current.originalClient)
@@ -1168,17 +1479,10 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         muted: Boolean,
         result: MethodChannel.Result,
     ) {
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
-            result.error(
-                "mute_audio_unsupported",
-                "This Android WebView does not support per-WebView audio muting.",
-                null,
-            )
-            return
-        }
-
-        val webViews = mutableListOf<WebView>()
-        collectWebViews(window.decorView, webViews)
+        // Keep the request even if the view is temporarily absent. Its next
+        // attached owner will receive this target before game navigation.
+        gameWebViewAudioState.setTarget(muted)
+        val webViews = gameAudioWebViews()
         when (webViews.size) {
             0 -> result.error(
                 "webview_not_found",
@@ -1187,8 +1491,18 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
             )
             1 -> {
                 try {
-                    WebViewCompat.setAudioMuted(webViews.single(), muted)
-                    result.success(null)
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
+                        gameWebViewAudioState.reconcile(webViews.single(), force = true) { view, desired ->
+                            WebViewCompat.setAudioMuted(view, desired)
+                        }
+                        result.success(null)
+                    } else {
+                        result.error(
+                            "mute_audio_unsupported",
+                            "This Android WebView does not support per-WebView audio muting.",
+                            null,
+                        )
+                    }
                 } catch (error: RuntimeException) {
                     result.error(
                         "mute_audio_failed",
@@ -1202,6 +1516,226 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                 "Expected one game WebView but found ${webViews.size}.",
                 null,
             )
+        }
+    }
+
+    private fun gameAudioWebViews(): List<WebView> {
+        // A native game host is authoritative even while another PlatformView
+        // is retiring. The legacy path still rejects ambiguous view trees.
+        nativeGameWebViewHost?.currentWebView
+            ?.takeIf { it.isAttachedToWindow }
+            ?.let { return listOf(it) }
+        return mutableListOf<WebView>().also { collectWebViews(window.decorView, it) }
+    }
+
+    private fun startupActivityWebView(nativeActivity: Boolean): WebView? {
+        val native = nativeGameWebViewHost?.currentWebView
+        if (nativeActivity) return native?.takeIf { it.isAttachedToWindow }
+        val webViews = mutableListOf<WebView>()
+        collectWebViews(window.decorView, webViews)
+        return webViews.singleOrNull { it !== native && it.isAttachedToWindow }
+    }
+
+    private fun startupActivityTracker(webView: WebView): GameStartupActivityTracker? {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_CLIENT)) return null
+        return (WebViewCompat.getWebViewClient(webView) as? GadgetBypassWebViewClient)
+            ?.takeIf { it.ownerToken === gadgetBypassClientOwner }
+            ?.startupActivityTracker
+    }
+
+    private fun isKanxyVpnActive(): Boolean = kanxyVpnMonitor?.active == true
+
+    private fun isKanxyResourceRouteActive(): Boolean = kanxyResourceRoute != null
+
+    private fun useFreshGameResources(): Boolean =
+        isKanxyResourceRouteActive() || kanxyHttpProxyConfigured
+
+    private fun kanxyRouteDiagnostic(): KanxyDiagnosticStatus {
+        val route = kanxyResourceRoute ?: return KanxyDiagnosticStatus.ROUTE_INACTIVE
+        return if (route.proxy == null) KanxyDiagnosticStatus.ROUTE_VPN else KanxyDiagnosticStatus.ROUTE_HTTP
+    }
+
+    private fun updateKanxyResourceRoute(refreshVpn: Boolean = false): Boolean {
+        val vpnActive = isKanxyVpnActive()
+        val proxy = if (vpnActive) null else webViewProxyManager?.currentNativeProxy()
+        val httpActive = proxy != null && proxy == verifiedKanxyHttpProxy
+        val previous = kanxyResourceRoute
+        val route = when {
+            !vpnActive && !httpActive -> null
+            previous != null && previous.proxy == proxy && !refreshVpn -> previous
+            else -> KanxyResourceRoute(proxy)
+        }
+        val changed = previous !== route
+        if (changed) {
+            kanxyHttpImageCache = null
+            kanxyResourceRoute = route
+            resourceRouteGeneration++
+        }
+        // A loopback proxy may already serve modified bytes while identity is being checked.
+        shipPortraitChannel?.onRouteChanged(useFreshGameResources(), proxy, refresh = changed)
+        if (changed) {
+            kanxyDiagnosticChannel?.record(kanxyRouteDiagnostic())
+            Log.i("YahagiKanxy", "Kanxy resource route active=${route != null} http=$httpActive")
+            configureKanxyWebView(resetHttpImageCache = true)
+            if (!vpnActive && (httpActive || previous?.proxy != null)) {
+                publishKanxyGameRoute(kanxyGameRoute.observeHttp(httpActive), http = true)
+            }
+        }
+        return changed
+    }
+
+    private fun reconcileKanxyGameRoute(allowRetry: Boolean = true) {
+        val proxy = webViewProxyManager ?: return
+        val state = kanxyGameRoute
+        val route = state.beginReconcile() ?: return
+        proxy.setKanxyVpnActive(route.active) { success ->
+            if (kanxyGameRoute !== state) return@setKanxyVpnActive
+            val change = state.finishReconcile(route, success)
+            if (!success && allowRetry) {
+                // AndroidX can finish a proxy update after the first wait timed out.
+                NATIVE_WEB_VIEW_MAIN_HANDLER.postDelayed({
+                    if (kanxyGameRoute === state) reconcileKanxyGameRoute(allowRetry = false)
+                }, 500L)
+            }
+            if (change != null) publishKanxyGameRoute(change)
+        }
+    }
+
+    private fun publishKanxyGameRoute(change: KanxyGameRouteState.Change, http: Boolean = false) {
+        val route = change.route
+        if ((latestKanxyGameRoute?.first ?: 0) >= route.generation) return
+        Log.i("YahagiKanxy", "Game route ready active=${route.active} http=$http renewed=${change.renewed} generation=${route.generation}")
+        val arguments = mapOf(
+            "active" to route.active,
+            "previous" to change.previous,
+            "generation" to route.generation,
+            "readyAt" to System.currentTimeMillis(),
+            "http" to http,
+            "renewed" to change.renewed,
+        )
+        latestKanxyGameRoute = route.generation to arguments
+        if (route.active) kanxyWebSocketObserver?.reconnect(route.generation)
+        gameFrameReloadChannel?.invokeMethod("kanxyRouteChanged", arguments)
+    }
+
+    private fun configureKanxyWebView(resetHttpImageCache: Boolean = false) {
+        val webView = gameAudioWebViews().singleOrNull()
+        kanxyWebViewCache.update(webView.takeIf { useFreshGameResources() }, kanxyResourceRoute)
+        val cacheView = webView?.takeIf { kanxyResourceRoute?.proxy != null && it.isAttachedToWindow }
+        if (setKanxyHttpImageCacheWebView(cacheView) || resetHttpImageCache) {
+            resetKanxyHttpImageCache()
+        }
+        kanxyWebSocketObserver?.ensureInstalled(webView)
+    }
+
+    private fun setKanxyHttpImageCacheWebView(view: WebView?): Boolean {
+        if (view === kanxyHttpImageCacheWebView) return false
+        kanxyHttpImageCache = null
+        kanxyHttpImageCacheWebView?.removeOnAttachStateChangeListener(kanxyHttpImageCacheDetachListener)
+        kanxyHttpImageCacheWebView = view
+        view?.addOnAttachStateChangeListener(kanxyHttpImageCacheDetachListener)
+        return true
+    }
+
+    private fun resetKanxyHttpImageCache() {
+        kanxyHttpImageCache = if (kanxyCacheClearOperation == null &&
+            gameSurfacesResumed && kanxyHttpImageCacheWebView != null
+        ) {
+            currentVerifiedKanxyHttpProxy()?.let { KanxyHttpImageCache(it) }
+        } else null
+    }
+
+    private fun clearKanxyCacheAndReload(
+        disk: KanxyDiskResourceCache,
+        bridge: AndroidGameFrameReloadBridge,
+        result: MethodChannel.Result,
+    ) {
+        if (kanxyCacheClearOperation != null) {
+            result.success("blocked")
+            return
+        }
+        val operation = Any()
+        kanxyCacheClearOperation = operation
+        // Retire the old session before clearing files. Requests from the page
+        // being replaced can still load, but cannot refill the cleared cache.
+        kanxyHttpImageCache = null
+        val view = gameAudioWebViews().singleOrNull()
+        val route = resourceRouteGeneration
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            val cleared = withContext(Dispatchers.IO) { runCatching { disk.clear() } }
+            fun release() {
+                if (kanxyCacheClearOperation === operation) {
+                    kanxyCacheClearOperation = null
+                    resetKanxyHttpImageCache()
+                }
+            }
+            if (cleared.isFailure) {
+                release()
+                result.error("kanxy_cache_clear_failed", "Could not clear Kanxy resource cache", null)
+                return@launch
+            }
+            if (kanxyCacheClearOperation !== operation) {
+                result.success("cleared")
+                return@launch
+            }
+            bridge.reloadWhen(
+                canDispatch = {
+                    kanxyCacheClearOperation === operation && view != null &&
+                        resourceRouteGeneration == route && gameSurfacesResumed && !isFinishing &&
+                        !isDestroyed && gameAudioWebViews().singleOrNull() === view
+                },
+                beforeDispatch = { view?.clearCache(false) },
+            ) { status, _ ->
+                release()
+                Log.i("YahagiKanxy", "Kanxy cache cleared; refresh=$status")
+                result.success(if (status == "reloaded") "reloaded" else "cleared")
+            }
+        }
+    }
+
+    private fun currentVerifiedKanxyHttpProxy(): Proxy? = kanxyResourceRoute?.proxy?.takeIf {
+        !isKanxyVpnActive() && it == webViewProxyManager?.currentNativeProxy()
+    }
+
+    // WebView interception runs off the main thread. The nullable cache records
+    // its owner and foreground state without reading the Android view there.
+    private fun currentKanxyHttpImageCache(): KanxyHttpImageCache? =
+        kanxyHttpImageCache?.takeIf { it.proxy == currentVerifiedKanxyHttpProxy() }
+
+    private fun disposeKanxyIntegration() {
+        kanxyCacheClearOperation = null
+        setKanxyHttpImageCacheWebView(null)
+        kanxyDiagnosticChannel?.setRecording(false)
+        kanxyDiagnosticChannel = null
+        val httpMonitor = kanxyHttpProxyMonitor
+        kanxyHttpProxyMonitor = null
+        httpMonitor?.stop()
+        verifiedKanxyHttpProxy = null
+        kanxyHttpProxyConfigured = false
+        kanxyResourceRoute = null
+        resourceRouteGeneration++
+        publishedResourceProxy = null
+        kanxyVpnMonitor?.stop()
+        kanxyVpnMonitor = null
+        kanxyGameRoute = KanxyGameRouteState()
+        latestKanxyGameRoute = null
+        shipPortraitChannel?.dispose()
+        shipPortraitChannel = null
+        kanxyWebViewCache.update(null, null)
+        kanxyWebSocketObserver?.detach()
+        kanxyWebSocketObserver = null
+    }
+
+    private fun restoreGameWebViewAudio(force: Boolean = false) {
+        if (!gameWebViewAudioState.hasTarget) return
+        runCatching {
+            val webView = gameAudioWebViews().singleOrNull() ?: return@runCatching
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) return@runCatching
+            gameWebViewAudioState.reconcile(webView, force) { view, desired ->
+                WebViewCompat.setAudioMuted(view, desired)
+            }
+        }.onFailure { error ->
+            Log.w("YahagiAudio", "Unable to restore the requested game audio state", error)
         }
     }
 
@@ -1411,6 +1945,10 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         sourceRect: Rect?,
         onComplete: (Boolean) -> Unit,
     ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            onComplete(false)
+            return
+        }
         try {
             val listener = PixelCopy.OnPixelCopyFinishedListener { copyResult ->
                 onComplete(copyResult == PixelCopy.SUCCESS)
@@ -1600,6 +2138,7 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveScreenshotWithMediaStore(
         bitmap: Bitmap,
         destination: ScreenshotDestination,
@@ -1687,13 +2226,18 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
                         boundWebView = webView
 
                         val listener = View.OnLayoutChangeListener {
-                                _, left, top, right, bottom, _, _, _, _ ->
-                            applyFixedCanvasScale(
-                                webView,
-                                right - left,
-                                bottom - top,
-                                force = true,
-                            )
+                                _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                                // Even a zero/sliver intermediate size invalidates
+                                // the preceding stable-viewport wait.
+                                fixedCanvasScaleApplier.cancel()
+                                applyFixedCanvasScale(
+                                    webView,
+                                    right - left,
+                                    bottom - top,
+                                    force = true,
+                                )
+                            }
                         }
                         fixedCanvasLayoutListener = listener
                         webView.addOnLayoutChangeListener(listener)
@@ -1867,17 +2411,15 @@ class MainActivity : FlutterActivity(), GadgetBypassManager.Host, DiagnosticExpo
         )
         pendingGameSurfaceRecoveryActions.clear()
 
-        for (delayMillis in longArrayOf(50L, 150L, 400L)) {
-            lateinit var action: Runnable
-            action = Runnable {
-                pendingGameSurfaceRecoveryActions.remove(action)
-                if (gameSurfacesResumed && !isFinishing && !isDestroyed) {
-                    recoverGameSurfaces()
-                }
+        lateinit var action: Runnable
+        action = Runnable {
+            pendingGameSurfaceRecoveryActions.remove(action)
+            if (gameSurfacesResumed && !isFinishing && !isDestroyed) {
+                recoverGameSurfaces()
             }
-            pendingGameSurfaceRecoveryActions.add(action)
-            gameSurfaceRecoveryHandler.postDelayed(action, delayMillis)
         }
+        pendingGameSurfaceRecoveryActions.add(action)
+        gameSurfaceRecoveryHandler.postDelayed(action, 200L)
     }
 
     private fun recoverGameSurfaces() {

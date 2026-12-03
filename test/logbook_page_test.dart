@@ -22,7 +22,7 @@ void main() {
       const EdgeInsets.only(bottom: 41),
     ]) {
       testWidgets(
-        'logbook deducts occupied screen edges $occupied at scale $scale',
+        'logbook keeps workspace bounds $occupied without extra SafeArea gap at scale $scale',
         (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = const Size(915, 412);
@@ -54,7 +54,6 @@ void main() {
                         child: LogbookPage(
                           battleController: controller,
                           database: database,
-                          occupiedInsets: occupied,
                         ),
                       ),
                     ),
@@ -64,28 +63,14 @@ void main() {
             );
             await tester.pumpAndSettle();
             final bounds = tester.getRect(find.byType(TabBarView));
-            expect(
-              bounds.left,
-              closeTo(inset > occupied.left ? inset : occupied.left, .001),
-            );
-            expect(
-              bounds.right,
-              closeTo(
-                915 - (inset > occupied.right ? inset : occupied.right),
-                .001,
-              ),
-            );
-            expect(
-              bounds.bottom,
-              closeTo(
-                412 - (inset > occupied.bottom ? inset : occupied.bottom),
-                .001,
-              ),
-            );
+            expect(bounds.left, closeTo(occupied.left, .001));
+            expect(bounds.right, closeTo(915 - occupied.right, .001));
+            expect(bounds.bottom, closeTo(412 - occupied.bottom, .001));
             final table = tester.getRect(
               find.byKey(const Key('logbook-table-sortie')),
             );
             expect(table.left, closeTo(bounds.left + 12 * scale, .001));
+            expect(table.right, closeTo(bounds.right - 12 * scale, .001));
             expect(tester.takeException(), isNull);
           }
         },
@@ -152,10 +137,11 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
+          final expectedInset = parentSafeArea ? inset : 0.0;
           final bounds = tester.getRect(find.byType(TabBarView));
-          expect(bounds.left, inset);
-          expect(bounds.right, 915 - inset / 2);
-          expect(bounds.bottom, 412 - inset);
+          expect(bounds.left, expectedInset);
+          expect(bounds.right, 915 - expectedInset / 2);
+          expect(bounds.bottom, 412 - expectedInset);
           final tableLeft = tester
               .getRect(find.byKey(const Key('logbook-table-sortie')))
               .left;
@@ -201,7 +187,7 @@ void main() {
     expect(sortieStatusLabel(''), '旧版记录');
   });
 
-  testWidgets('top switcher exposes six separate Poi categories', (
+  testWidgets('top switcher places experience immediately after sortie', (
     tester,
   ) async {
     var selected = 0;
@@ -219,14 +205,95 @@ void main() {
       ),
     );
 
-    for (final label in ['出击', '远征', '建造', '开发', '除籍', '资源']) {
+    final labels = ['出击', '经验', '远征', '建造', '开发', '除籍', '资源'];
+    for (final label in labels) {
       expect(find.text(label), findsOneWidget);
     }
+    for (var index = 1; index < labels.length; index++) {
+      expect(
+        tester.getTopLeft(find.text(labels[index])).dx,
+        greaterThan(tester.getTopLeft(find.text(labels[index - 1])).dx),
+      );
+    }
+    await tester.tap(find.text('远征'));
+    expect(selected, 1);
+    await tester.tap(find.text('经验'));
+    expect(selected, 6);
     expect(find.text('本次出击'), findsNothing);
     expect(find.text('历史战果'), findsNothing);
   });
 
-  testWidgets('horizontal table gestures cannot switch logbook categories', (
+  testWidgets('experience slides in the direction of the visible tab order', (
+    tester,
+  ) async {
+    final database = await LogbookDatabase.openForTesting();
+    addTearDown(database.close);
+    final controller = BattleController(gameState: () => GameState.empty);
+    addTearDown(controller.dispose);
+    var selected = 6;
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                LogbookSegmented(
+                  selectedIndex: selected,
+                  onChanged: (value) => setState(() => selected = value),
+                ),
+                Expanded(
+                  child: LogbookPage(
+                    battleController: controller,
+                    database: database,
+                    selectedTabIndex: selected,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final pages = find.descendant(
+      of: find.byType(TabBarView),
+      matching: find.byType(PageView),
+    );
+    Future<void> checkSlide(String tab, {required bool toRight}) async {
+      await tester.tap(find.byKey(Key('logbook-tab-$tab')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final pageController = tester.widget<PageView>(pages).controller!;
+      final start = pageController.page!;
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        pageController.page!,
+        toRight ? greaterThan(start) : lessThan(start),
+        reason: 'Switching to $tab must follow its position in the header.',
+      );
+      await tester.pumpAndSettle();
+    }
+
+    for (final tab in [
+      'sortie',
+      'expedition',
+      'construction',
+      'development',
+      'retirement',
+      'resource',
+    ]) {
+      final toRight = tab != 'sortie';
+      await checkSlide(tab, toRight: toRight);
+      await checkSlide('experience', toRight: !toRight);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('logbook keeps horizontal scroll on returning to a category', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -247,6 +314,8 @@ void main() {
     );
     final controller = BattleController(gameState: () => GameState.empty);
     addTearDown(controller.dispose);
+    var selected = 0;
+    late StateSetter updateSelection;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -254,7 +323,16 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
-          body: LogbookPage(battleController: controller, database: database),
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              updateSelection = setState;
+              return LogbookPage(
+                battleController: controller,
+                database: database,
+                selectedTabIndex: selected,
+              );
+            },
+          ),
         ),
       ),
     );
@@ -285,6 +363,13 @@ void main() {
     expect(tester.getRect(find.text('东部奥廖尔海 (2-3)')).left, mapBefore);
     expect(tester.getRect(find.text('节点')).left, lessThan(nodeBefore));
     expect(find.byKey(const Key('logbook-table-sortie')), findsOneWidget);
+
+    updateSelection(() => selected = 2);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('logbook-table-construction')), findsOneWidget);
+    updateSelection(() => selected = 0);
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scrollable).position.pixels, after);
   });
 
   testWidgets('only a new battle row with captured detail opens the viewer', (
@@ -2089,20 +2174,21 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final database = await LogbookDatabase.openForTesting();
     addTearDown(database.close);
+    Future<void> insert(int index) => database.insertDevelopmentRecord(
+      timestamp: index,
+      success: true,
+      equipmentId: index,
+      equipmentName: '装备$index',
+      equipmentType: '主炮',
+      equipmentIconId: 1,
+      fuel: 10,
+      ammo: 10,
+      steel: 10,
+      bauxite: 10,
+      secretaryName: '矢矧改二乙',
+    );
     for (var index = 0; index < 55; index++) {
-      await database.insertDevelopmentRecord(
-        timestamp: index,
-        success: true,
-        equipmentId: index,
-        equipmentName: '装备$index',
-        equipmentType: '主炮',
-        equipmentIconId: 1,
-        fuel: 10,
-        ammo: 10,
-        steel: 10,
-        bauxite: 10,
-        secretaryName: '矢矧改二乙',
-      );
+      await insert(index);
     }
     final controller = BattleController(gameState: () => GameState.empty);
     addTearDown(controller.dispose);
@@ -2144,5 +2230,80 @@ void main() {
           .rowHeights,
       hasLength(55),
     );
+
+    final tableScroll = tester
+        .widget<ListView>(
+          find.byKey(const Key('logbook-development-body-scroll')),
+        )
+        .controller!;
+    tableScroll.jumpTo(225);
+    await tester.pumpAndSettle();
+    await insert(55);
+    await tester.pumpAndSettle();
+    expect(
+      tableScroll.offset,
+      closeTo(225 + FrozenDataTable.minimumRowHeight, .1),
+    );
   });
+
+  testWidgets(
+    'all logbook tabs keep symmetric 12dp margins next to side menu under wide cutout insets',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(915, 412);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final database = await LogbookDatabase.openForTesting();
+      addTearDown(database.close);
+      final controller = BattleController(gameState: () => GameState.empty);
+      addTearDown(controller.dispose);
+
+      const categories = [
+        (0, 'logbook-table-sortie'),
+        (1, 'logbook-table-expedition'),
+        (2, 'logbook-table-construction'),
+        (3, 'logbook-table-development'),
+        (4, 'logbook-table-retirement'),
+      ];
+
+      for (final scale in [1.0, minimalUiScale]) {
+        for (final menuWidth in [41.0, 48.0]) {
+          for (final (tabIndex, tableKey) in categories) {
+            await tester.pumpWidget(
+              MaterialApp(
+                locale: const Locale('zh'),
+                localizationsDelegates: AppLocalizations.localizationsDelegates,
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: Scaffold(
+                  body: MediaQuery(
+                    data: const MediaQueryData(
+                      size: Size(915, 412),
+                      padding: EdgeInsets.fromLTRB(63, 0, 28, 16),
+                      viewPadding: EdgeInsets.fromLTRB(63, 0, 28, 16),
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.only(left: menuWidth),
+                      child: UiScale(
+                        scale: scale,
+                        child: LogbookPage(
+                          battleController: controller,
+                          database: database,
+                          selectedTabIndex: tabIndex,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            final table = tester.getRect(find.byKey(Key(tableKey)));
+            expect(table.left, closeTo(menuWidth + 12 * scale, .001));
+            expect(table.right, closeTo(915 - 12 * scale, .001));
+            expect(table.bottom, closeTo(412 - 10 * scale, .001));
+          }
+        }
+      }
+    },
+  );
 }

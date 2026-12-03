@@ -1,7 +1,9 @@
+import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import '../settings/fleet_display_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import '../battle/battle_controller.dart';
 import '../game_state/fleet_metrics.dart';
 import '../game_state/game_state_controller.dart';
 import '../game_state/game_state.dart';
@@ -27,6 +29,8 @@ import '../layout/panel_style.dart';
 import '../settings/battle_status_effect_settings.dart';
 import '../settings/module_display_settings.dart';
 import 'fleet_air_power_details.dart';
+import 'fleet_transport_details.dart';
+import 'fleet_transport_points.dart';
 import 'morale_recovery_display.dart';
 import 'morale_recovery_timer_controller.dart';
 
@@ -37,6 +41,8 @@ class FleetSummaryCard extends StatefulWidget {
     required this.collapsed,
     required this.onToggleCollapse,
     required this.onOpenFleet,
+    this.battleController,
+    this.onOpenShip,
     this.damagePulseFilter = DamagePulseFilter.all,
     this.moraleSparkleMode = MoraleSparkleMode.blinking,
     this.moraleRecoveryTimerController,
@@ -50,9 +56,11 @@ class FleetSummaryCard extends StatefulWidget {
   });
 
   final GameStateController controller;
+  final BattleController? battleController;
   final bool collapsed;
   final VoidCallback onToggleCollapse;
   final ValueChanged<int> onOpenFleet;
+  final void Function(int fleetId, int shipId)? onOpenShip;
   final DamagePulseFilter damagePulseFilter;
   final MoraleSparkleMode moraleSparkleMode;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
@@ -71,6 +79,15 @@ class FleetSummaryCard extends StatefulWidget {
 class _FleetSummaryCardState extends State<FleetSummaryCard> {
   int _selectedFleetId = 1;
 
+  void _openShip(int shipId) {
+    final onOpenShip = widget.onOpenShip;
+    if (onOpenShip == null) {
+      widget.onOpenFleet(_selectedFleetId);
+    } else {
+      onOpenShip(_selectedFleetId, shipId);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -80,7 +97,7 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
           widget.moraleRecoveryTimerController!,
       ]),
       builder: (context, _) {
-        final state = widget.controller.state;
+        final state = widget.controller.fleetDisplayState;
         final summaryVisible = HdModuleColumns.of(context) == 2
             ? widget.twoColumnVisible ??
                   {...widget.visible, 'firepower', 'anti-sub'}
@@ -93,34 +110,22 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
         final metrics = selectedFleet == null
             ? null
             : FleetMetrics.fromState(state, selectedFleet);
+        final transportPoints =
+            selectedFleet != null &&
+                !widget.collapsed &&
+                summaryVisible.contains('transport-points')
+            ? FleetTransportPoints.forFleet(state, selectedFleet)
+            : null;
         final specialAttack = selectedFleet == null
             ? null
             : detectFleetSpecialAttack(state, selectedFleet);
         final twoColumns = HdModuleColumns.of(context) > 1;
         final flat = PanelStyleScope.isFlat(context);
-        void selectFleet(int id) => setState(() => _selectedFleetId = id);
-        final fleetSwitcher = flat
-            ? FlatUnderlineTabs(
-                key: const Key('fleet-summary-switcher'),
-                options: [
-                  for (final fleet in state.fleets.take(4))
-                    FlatTextToggleOption(
-                      key: Key('fleet-summary-selector-${fleet.id}'),
-                      label: _fleetSelectorLabel(fleet),
-                      selected: fleet.id == _selectedFleetId,
-                      onTap: () => selectFleet(fleet.id),
-                    ),
-                ],
-              )
-            : _FleetSegmentedSwitcher(
-                fleets: state.fleets,
-                selectedFleetId: _selectedFleetId,
-                onSelected: selectFleet,
-              );
         // Keep the ship subtree until captured data, preferences, locale, or
         // repair badges change. Only morale/countdown metrics need every tick.
         Localizations.localeOf(context);
         Widget? cachedShips;
+        Widget? cachedSwitcher;
         Map<int, ShipRepairStatus>? cachedRepairStatuses;
         final recoveryDeadline = summaryVisible.contains('recovery-countdown')
             ? widget.moraleRecoveryTimerController?.targetForFleet(
@@ -150,8 +155,16 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
                   );
             if (!mapEquals(cachedRepairStatuses, repairStatuses)) {
               cachedShips = null;
+              cachedSwitcher = null;
               cachedRepairStatuses = repairStatuses;
             }
+            final fleetSwitcher = cachedSwitcher ??= _FleetSummarySwitcher(
+              state: state,
+              repairStatuses: repairStatuses,
+              battleController: widget.battleController,
+              selectedFleetId: _selectedFleetId,
+              onSelected: (id) => setState(() => _selectedFleetId = id),
+            );
             Widget minimalShipAt(int index) => FleetShipMinimalRow(
               state: state,
               ship: ships[index],
@@ -161,7 +174,7 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
               moraleSparkleMode: widget.moraleSparkleMode,
               repairStatus: repairStatuses[ships[index].id],
               specialAttack: index == 0 ? specialAttack : null,
-              onTap: () => widget.onOpenFleet(_selectedFleetId),
+              onTap: () => _openShip(ships[index].id),
             );
             return DashboardCard(
               title: AppLocalizations.of(context)?.fleetBrief ?? '编队简报',
@@ -200,6 +213,7 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
                         state: state,
                         fleetId: _selectedFleetId,
                         metrics: metrics,
+                        transportPoints: transportPoints,
                         now: now,
                         moraleRecoveryTimerController:
                             widget.moraleRecoveryTimerController,
@@ -269,7 +283,7 @@ class _FleetSummaryCardState extends State<FleetSummaryCard> {
                               specialAttack: ship == ships.first
                                   ? specialAttack
                                   : null,
-                              onTap: () => widget.onOpenFleet(_selectedFleetId),
+                              onTap: () => _openShip(ship.id),
                             ),
                         ],
                       ),
@@ -321,58 +335,102 @@ class _FleetSummaryBody extends StatelessWidget {
   }
 }
 
-class _FleetSegmentedSwitcher extends StatelessWidget {
-  const _FleetSegmentedSwitcher({
-    required this.fleets,
+class _FleetSummarySwitcher extends StatelessWidget {
+  const _FleetSummarySwitcher({
+    required this.state,
+    required this.repairStatuses,
+    required this.battleController,
     required this.selectedFleetId,
     required this.onSelected,
   });
 
-  final List<Fleet> fleets;
+  final GameState state;
+  final Map<int, ShipRepairStatus> repairStatuses;
+  final BattleController? battleController;
   final int selectedFleetId;
   final ValueChanged<int> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final visibleFleets = fleets.take(4).toList();
+    final battle = battleController;
+    if (battle == null) return _buildTabs(context);
+    return AnimatedBuilder(
+      animation: battle,
+      builder: (context, _) => _buildTabs(context),
+    );
+  }
+
+  Widget _buildTabs(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final practiceFleetId = battleController?.activePracticeFleetId;
+    final combat = state.combatState;
+    final sortieFleetId =
+        combat.isActive && battleController?.current?.context.practice != true
+        ? combat.sortieFleetId
+        : null;
+    const switcherKey = Key('fleet-summary-switcher');
+    final options = [
+      for (final fleet in state.fleets.take(4))
+        FlatTextToggleOption(
+          key: Key('fleet-summary-selector-${fleet.id}'),
+          label: _fleetSelectorLabel(fleet),
+          selected: fleet.id == selectedFleetId,
+          backgroundColor: _fleetTabBackground(
+            palette,
+            state,
+            fleet,
+            sortieFleetId: sortieFleetId,
+            practiceFleetId: practiceFleetId,
+            repairStatuses: repairStatuses,
+          ),
+          onTap: () => onSelected(fleet.id),
+        ),
+    ];
+    if (PanelStyleScope.isFlat(context)) {
+      return FlatUnderlineTabs(key: switcherKey, options: options);
+    }
+    final radius = AppSegmentedStyle.itemRadius(compact: true);
     return Container(
-      key: const Key('fleet-summary-switcher'),
-      height: 28,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: appColor(context, Color(0xff102331)),
-        border: Border.all(color: appColor(context, Color(0xff294052))),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      key: switcherKey,
+      height: AppSegmentedStyle.compactHeight,
+      padding: AppSegmentedStyle.padding(compact: true),
+      decoration: AppSegmentedStyle.decoration(context, compact: true),
       child: Row(
-        children: visibleFleets.map((fleet) {
-          final isSelected = fleet.id == selectedFleetId;
+        children: options.map((option) {
+          final isSelected = option.selected;
+          final background = option.backgroundColor;
           return Expanded(
             child: Material(
-              key: Key('fleet-summary-selector-${fleet.id}'),
-              color: appColor(
-                context,
-                isSelected ? const Color(0xff8a6628) : Colors.transparent,
+              key: option.key,
+              color:
+                  background ??
+                  AppSegmentedStyle.selection(context, isSelected),
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: isSelected && background != null
+                    ? BorderSide(
+                        color: AppSegmentedStyle.selectedBorder(context),
+                      )
+                    : BorderSide.none,
               ),
-              borderRadius: BorderRadius.circular(6),
               child: InkWell(
-                onTap: () => onSelected(fleet.id),
-                borderRadius: BorderRadius.circular(6),
+                onTap: option.onTap,
+                borderRadius: radius,
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      _fleetSelectorLabel(fleet),
-                      style: TextStyle(
-                        color: appColor(
-                          context,
-                          isSelected
-                              ? const Color(0xffffdc88)
-                              : const Color(0xff9fb3bf),
-                        ),
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      option.label,
+                      style:
+                          AppSegmentedStyle.textStyle(
+                            context,
+                            selected: isSelected,
+                            compact: true,
+                          ).copyWith(
+                            color: !isSelected && background != null
+                                ? palette.foreground
+                                : null,
+                          ),
                     ),
                   ),
                 ),
@@ -383,6 +441,59 @@ class _FleetSegmentedSwitcher extends StatelessWidget {
       ),
     );
   }
+}
+
+Color? _fleetTabBackground(
+  AppPalette palette,
+  GameState state,
+  Fleet fleet, {
+  required int? sortieFleetId,
+  required int? practiceFleetId,
+  required Map<int, ShipRepairStatus> repairStatuses,
+}) {
+  final onSortie =
+      fleet.id == sortieFleetId ||
+      (sortieFleetId == 1 &&
+          fleet.id == 2 &&
+          state.combinedFleetType != CombinedFleetType.none);
+  if (onSortie || fleet.id == practiceFleetId) {
+    return palette.color(const Color(0xff5a2528));
+  }
+  if (fleet.mission.isActive ||
+      state.pendingExpeditionSupplyShipIds.values.any(
+        (shipIds) => fleet.shipIds.any(shipIds.contains),
+      )) {
+    return palette.isDark ? const Color(0xff203e5c) : palette.infoSurface;
+  }
+
+  final green = palette.isDark
+      ? const Color(0xff214630)
+      : palette.successSurface;
+  if (fleet.shipIds.any((id) {
+    final status = repairStatuses[id];
+    return status == ShipRepairStatus.anchorage ||
+        status == ShipRepairStatus.nosakiSparkle;
+  })) {
+    return green;
+  }
+
+  var supplyKnown = fleet.shipIds.isNotEmpty;
+  for (final id in fleet.shipIds) {
+    final ship = state.ships[id];
+    final master = ship == null ? null : state.masterForShip(ship);
+    if (ship == null ||
+        master == null ||
+        (master.maxFuel <= 0 && master.maxAmmo <= 0)) {
+      supplyKnown = false;
+      continue;
+    }
+    if (ship.currentFuel < master.maxFuel ||
+        ship.currentAmmo < master.maxAmmo) {
+      return palette.isDark ? const Color(0xff4d3f1a) : palette.goldSurface;
+    }
+  }
+  if (!supplyKnown) return null;
+  return green;
 }
 
 String _fleetSelectorLabel(Fleet fleet) =>
@@ -397,6 +508,7 @@ class _FleetSummaryMetrics extends StatelessWidget {
     required this.fleetId,
     required this.visible,
     required this.metrics,
+    required this.transportPoints,
     required this.now,
     required this.moraleRecoveryTimerController,
   });
@@ -405,6 +517,7 @@ class _FleetSummaryMetrics extends StatelessWidget {
   final int fleetId;
   final Set<String> visible;
   final FleetMetrics? metrics;
+  final FleetTransportPoints? transportPoints;
   final DateTime now;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
 
@@ -414,6 +527,7 @@ class _FleetSummaryMetrics extends StatelessWidget {
     final requiredL10n = l10n ?? lookupAppLocalizations(const Locale('zh'));
     final noValue = l10n?.noValue ?? '—';
     final current = metrics;
+    final transport = transportPoints;
     final airPower = current?.airPower;
     final airPowerMaximum = current?.airPowerMaximum;
     final hasAirPowerDetails =
@@ -479,6 +593,16 @@ class _FleetSummaryMetrics extends StatelessWidget {
                     : current.formula33.first.total.toStringAsFixed(2),
               ),
               (
+                'transport-points',
+                requiredL10n.fleetTransportPoints,
+                transport == null
+                    ? noValue
+                    : requiredL10n.fleetTransportPairedValues(
+                        transport.sRank,
+                        transport.tankSRank,
+                      ),
+              ),
+              (
                 'minimum-condition',
                 fleetText(context, '最低疲劳'),
                 current == null ? noValue : '${current.minimumCondition}',
@@ -495,16 +619,42 @@ class _FleetSummaryMetrics extends StatelessWidget {
     if (values.isEmpty) return const SizedBox.shrink();
     String? semanticLabelAt(int index) => switch (values[index].$1) {
       'air-power' when hasAirPowerDetails => requiredL10n.showAirPowerDetails,
+      'transport-points' when transport != null =>
+        requiredL10n.fleetShowTransportDetails,
       _ => null,
     };
-    VoidCallback? onTapAt(int index) =>
-        values[index].$1 == 'air-power' && hasAirPowerDetails && current != null
-        ? () => showFleetAirPowerDetails(context, current)
-        : values[index].$1 == 'line-of-sight' &&
-              current != null &&
-              current.formula33.isNotEmpty
-        ? () => showFleetLineOfSightDetails(context, current)
-        : null;
+    Widget metricAt(int index, {bool flat = false}) {
+      final (id, label, value) = values[index];
+      final semanticLabel = semanticLabelAt(index);
+      Widget buildMetric(VoidCallback? onTap) => flat
+          ? _FlatSummaryMetric(
+              id: id,
+              label: label,
+              value: value,
+              semanticLabel: semanticLabel,
+              onTap: onTap,
+            )
+          : _FleetSummaryMetric(
+              id: id,
+              label: label,
+              value: value,
+              semanticLabel: semanticLabel,
+              onTap: onTap,
+            );
+      if (id == 'line-of-sight' &&
+          current != null &&
+          current.formula33.isNotEmpty) {
+        return FleetLineOfSightDetails(metrics: current, builder: buildMetric);
+      }
+      if (id == 'air-power' && hasAirPowerDetails && current != null) {
+        return FleetAirPowerDetails(metrics: current, builder: buildMetric);
+      }
+      if (id == 'transport-points' && transport != null) {
+        return FleetTransportDetails(points: transport, builder: buildMetric);
+      }
+      return buildMetric(null);
+    }
+
     if (PanelStyleScope.isFlat(context)) {
       return SeparatedWrap(
         key: const Key('fleet-summary-metrics'),
@@ -515,23 +665,10 @@ class _FleetSummaryMetrics extends StatelessWidget {
         ),
         children: [
           for (var index = 0; index < values.length; index++)
-            _FlatSummaryMetric(
-              id: values[index].$1,
-              label: values[index].$2,
-              value: values[index].$3,
-              semanticLabel: semanticLabelAt(index),
-              onTap: onTapAt(index),
-            ),
+            metricAt(index, flat: true),
         ],
       );
     }
-    Widget metricAt(int index) => _FleetSummaryMetric(
-      id: values[index].$1,
-      label: values[index].$2,
-      value: values[index].$3,
-      semanticLabel: semanticLabelAt(index),
-      onTap: onTapAt(index),
-    );
     final vertical = HdModuleColumns.of(context) > 1;
     return Flex(
       key: const Key('fleet-summary-metrics'),
@@ -541,7 +678,13 @@ class _FleetSummaryMetrics extends StatelessWidget {
           : CrossAxisAlignment.center,
       children: [
         for (var index = 0; index < values.length; index++) ...[
-          if (vertical) metricAt(index) else Expanded(child: metricAt(index)),
+          if (vertical)
+            metricAt(index)
+          else
+            Expanded(
+              flex: values[index].$1 == 'transport-points' ? 2 : 1,
+              child: metricAt(index),
+            ),
           if (index != values.length - 1)
             SizedBox(width: vertical ? 0 : 4, height: vertical ? 3 : 0),
         ],

@@ -25,6 +25,9 @@ import 'browser/game_webview_compatibility.dart';
 import 'browser/game_navigation_policy.dart';
 import 'browser/game_navigation_watchdog.dart';
 import 'browser/game_load_event.dart';
+import 'browser/game_startup_activity.dart';
+import 'browser/game_startup_diagnostics.dart';
+import 'browser/game_startup_overlay.dart';
 import 'browser/network_proxy_channel.dart';
 import 'capture/capture_mode.dart';
 import 'capture/capture_mode_controller.dart';
@@ -39,6 +42,7 @@ import 'settings/network_settings_validator.dart';
 import 'settings/game_frame_rate_settings.dart';
 import 'settings/game_rendering_mode.dart';
 import 'settings/game_mouse_wheel_settings.dart';
+import 'settings/game_startup_check_settings.dart';
 import 'browser/game_mouse_wheel_region.dart';
 
 import 'settings/safety_settings_controller.dart';
@@ -57,16 +61,19 @@ final class GameSurfaceNetworkResult {
     required this.success,
     required this.code,
     required this.message,
+    this.host,
   });
 
   const GameSurfaceNetworkResult.success()
     : success = true,
       code = 'ok',
-      message = '';
+      message = '',
+      host = null;
 
   final bool success;
   final String code;
   final String message;
+  final String? host;
 }
 
 abstract interface class GameSurfaceStartupOrchestrator {
@@ -85,6 +92,11 @@ abstract interface class GameSurfaceStartupOrchestrator {
   Future<bool> attachFrameRatePlatformPort();
 
   FutureOr<void> dispose();
+}
+
+/// Optional pre-navigation wait added by an orchestrator, separate from cleanup.
+abstract interface class GameSurfaceAudioStartupBudget {
+  Duration get audioStartupWaitBudget;
 }
 
 @visibleForTesting
@@ -230,7 +242,13 @@ final class _NetworkConfigurationCommand {
 }
 
 final class DefaultGameSurfaceStartupOrchestrator
-    implements GameSurfaceStartupOrchestrator {
+    implements GameSurfaceStartupOrchestrator, GameSurfaceAudioStartupBudget {
+  static const _audioStartupWait = Duration(milliseconds: 750);
+
+  /// Extra startup time spent on the optional pre-navigation audio binding.
+  @override
+  Duration get audioStartupWaitBudget => _audioStartupWait;
+
   DefaultGameSurfaceStartupOrchestrator({
     required this.networkSettingsController,
     required this.captureModeController,
@@ -241,6 +259,7 @@ final class DefaultGameSurfaceStartupOrchestrator
     GameAudioPort Function()? audioPortFactory,
     GameFrameRatePort Function()? frameRatePortFactory,
     this.networkTimeout = const Duration(seconds: 10),
+    this.startupCheckEnabled,
   }) : _gameCapturePort =
            (capturePortFactory ?? createPlatformGameCapturePort)(),
        _audioPortFactory = audioPortFactory ?? MethodChannelGameAudioPort.new,
@@ -265,6 +284,7 @@ final class DefaultGameSurfaceStartupOrchestrator
   final GameAudioPort Function() _audioPortFactory;
   final GameFrameRatePort Function() _frameRatePortFactory;
   final Duration networkTimeout;
+  final bool Function()? startupCheckEnabled;
   late final Object _networkOwner;
   final SharedGameNetworkSettingsArbiter _networkArbiter =
       SharedGameNetworkSettingsArbiter.instance;
@@ -275,6 +295,7 @@ final class DefaultGameSurfaceStartupOrchestrator
   bool _disposed = false;
   int _captureRevision = 0;
   int _captureEpoch = 0;
+  int _audioEpoch = 0;
   Future<void>? _captureInFlight;
   Future<void>? _audioAttachInFlight;
 
@@ -284,16 +305,31 @@ final class DefaultGameSurfaceStartupOrchestrator
     final result = await _networkArbiter.run(
       _networkOwner,
       networkTimeout,
-      () => networkSettingsController.applySettings(
-        settings.mode,
-        NetworkSettingsValidator.formatProxyHost(settings.host),
-        settings.port,
-      ),
+      () async {
+        final applied = await networkSettingsController.applySettings(
+          settings.mode,
+          NetworkSettingsValidator.formatProxyHost(settings.host),
+          settings.port,
+        );
+        if (!applied.success ||
+            settings.mode != NetworkMode.httpProxy ||
+            startupCheckEnabled?.call() == false) {
+          return applied;
+        }
+        final probe = await NetworkProxyChannel.probeStartupLocalHttpProxy();
+        // The probe is optional on older platform bindings. Only an explicit
+        // result for the effective local HTTP route can stop startup.
+        return startupCheckEnabled?.call() != false &&
+                probe.code == localHttpProxyUnreachable
+            ? probe
+            : applied;
+      },
     );
     return GameSurfaceNetworkResult(
       success: result.success,
       code: result.code,
       message: result.message,
+      host: result.details['address'] as String?,
     );
   }
 
@@ -312,10 +348,20 @@ final class DefaultGameSurfaceStartupOrchestrator
           _captureEpoch += 1;
           _captureRebindRequired = true;
           _captureInFlight = null;
+          // Audio mute belongs to a WebView instance as well. Retire its
+          // previous binding before capture preparation can await anything.
+          _audioEpoch += 1;
+          _audioPortAttached = false;
+          _audioAttachInFlight = null;
           if (_gameCapturePort case final GameCaptureRebindPort port) {
             port.rebindWebView();
           }
           await prepareCapture();
+          if (!_disposed && isActive()) {
+            // Apply saved mute while the new view is still blank. A stalled
+            // audio provider remains tracked, but cannot strand navigation.
+            await attachAudioPortOnce();
+          }
         }
       },
       navigate: navigate,
@@ -372,21 +418,26 @@ final class DefaultGameSurfaceStartupOrchestrator
 
   @override
   Future<void> attachAudioPortOnce() {
-    if (_audioPortAttached) return Future<void>.value();
+    if (_disposed || _audioPortAttached) return Future<void>.value();
     final inFlight = _audioAttachInFlight;
-    if (inFlight != null) return inFlight;
-    final operation = _attachAudioPort();
-    _audioAttachInFlight = operation;
-    return operation.whenComplete(() {
-      if (identical(_audioAttachInFlight, operation)) {
+    if (inFlight != null) return _waitForAudioAttachment(inFlight);
+    final operation = _attachAudioPort(_audioEpoch);
+    late final Future<void> tracked;
+    tracked = operation.whenComplete(() {
+      if (identical(_audioAttachInFlight, tracked)) {
         _audioAttachInFlight = null;
       }
     });
+    _audioAttachInFlight = tracked;
+    return _waitForAudioAttachment(tracked);
   }
 
-  Future<void> _attachAudioPort() async {
+  Future<void> _waitForAudioAttachment(Future<void> operation) =>
+      operation.timeout(_audioStartupWait, onTimeout: () {});
+
+  Future<void> _attachAudioPort(int epoch) async {
     await audioController.attachPort(_audioPortFactory());
-    if (_disposed) return;
+    if (_disposed || epoch != _audioEpoch) return;
     _audioPortAttached =
         audioController.availability == GameAudioAvailability.available;
   }
@@ -737,8 +788,11 @@ class GameWebView extends StatefulWidget {
     this.renderingMode = GameRenderingMode.compatibility,
     this.startupTimeout,
     this.startupOrchestratorFactory,
+    this.frameRatePortFactory,
     this.navigationTimeout = const Duration(seconds: 45),
     this.onLoadEvent,
+    this.startupActivityPort = const MethodChannelGameStartupActivityPort(),
+    this.gameStartupCheckSettingsController,
   });
 
   final NetworkSettingsController networkSettingsController;
@@ -754,8 +808,11 @@ class GameWebView extends StatefulWidget {
   final GameRenderingMode renderingMode;
   final Duration? startupTimeout;
   final GameSurfaceStartupOrchestrator Function()? startupOrchestratorFactory;
+  final GameFrameRatePort Function()? frameRatePortFactory;
   final Duration navigationTimeout;
   final ValueChanged<GameLoadEvent>? onLoadEvent;
+  final GameStartupActivityPort startupActivityPort;
+  final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
 
   @override
   State<GameWebView> createState() => _GameWebViewState();
@@ -772,6 +829,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       GameWebViewCaptureUpdateCoordinator();
   late final GameWebViewStartupCoordinator _startupCoordinator;
   late final GameNavigationWatchdog _navigationWatchdog;
+  late final GameNavigationWatchdog _startupStallWatchdog;
   final GameWebViewPageReadiness _pageReadiness = GameWebViewPageReadiness();
   late CaptureMode _activeCaptureMode;
   GameFrameRateRuntimeController? _frameRateRuntimeController;
@@ -780,8 +838,12 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
   );
 
   int _navigationEpoch = 0;
+  Future<void> _pendingFitCancellation = Future<void>.value();
   int _startupEpoch = 0;
   int _bindingEpoch = 0;
+  int _frameRateBindingGeneration = 0;
+  Completer<void>? _frameRatePreparationCancelled;
+  bool _frameRatePreparationPending = false;
   bool _disposed = false;
   bool _hasNavigated = false;
   bool _retryInProgress = false;
@@ -789,7 +851,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
   bool _documentFinished = false;
   int? _failedNavigationEpoch;
   Uri? _navigationUri;
-  DateTime? _navigationStartedAt;
+  final Stopwatch _navigationElapsed = Stopwatch();
   GamePresentationState? _presentationState;
   GamePresentationState? _appliedPresentationState;
   Future<void>? _presentationInFlight;
@@ -803,7 +865,52 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
   ''';
 
   GameStartupState _startupState = GameStartupState.loadingSettings;
-  String _startupErrorMessage = '';
+  GameStartupStage _startupStage = GameStartupStage.preparing;
+  GameStartupFailure? _startupFailure;
+  bool _startupFailureDismissed = false;
+  final ValueNotifier<int?> _pageProgress = ValueNotifier(null);
+  bool _startupStalled = false;
+  bool _foreground = true;
+  bool _startupOverlayVisible = false;
+  bool _startupOverlayDismissed = false;
+  bool _startupActivitySampled = false;
+  late bool _startupCheckActive;
+  int _startupActivityRevision = 0;
+  int _latestStartupActivityId = 0;
+  int _minimumStartupActivityId = 1;
+  Timer? _startupOverlayDelay;
+  Timer? _startupActivityPoll;
+  GameStartupActivitySnapshot? _startupActivity;
+
+  static const _startupOverlayInterval = Duration(milliseconds: 500);
+
+  AppLocalizations get _l10n =>
+      AppLocalizations.of(context) ??
+      lookupAppLocalizations(const Locale('zh'));
+
+  bool get _startupCheckEnabled =>
+      widget.gameStartupCheckSettingsController?.enabled ?? true;
+
+  void _onStartupCheckChanged() {
+    if (!mounted || _disposed || _startupCheckEnabled || !_startupCheckActive) {
+      return;
+    }
+    final restoreNavigationDeadline =
+        _startupState == GameStartupState.loadingGame &&
+        _startupActivity?.gameApi == true;
+    setState(() {
+      _startupCheckActive = false;
+      _startupStalled = false;
+      _pageProgress.value = null;
+      _closeStartupOverlay();
+    });
+    if (restoreNavigationDeadline) {
+      _navigationWatchdog.start(
+        _navigationEpoch,
+        timeout: widget.navigationTimeout,
+      );
+    }
+  }
 
   void _onNetworkSettingsChanged() {
     if (!mounted || _disposed) return;
@@ -827,12 +934,17 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       audioController: config.audioController,
       gameCaptureController: config.gameCaptureController,
       frameRateSettingsController: config.frameRateSettingsController,
+      startupCheckEnabled: () => _startupCheckActive,
     );
   }
 
   @override
   void initState() {
     super.initState();
+    _startupCheckActive = _startupCheckEnabled;
+    widget.gameStartupCheckSettingsController?.addListener(
+      _onStartupCheckChanged,
+    );
     _startupCoordinator = GameWebViewStartupCoordinator(
       stageTimeout: widget.startupTimeout ?? const Duration(seconds: 10),
     );
@@ -847,10 +959,27 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
         );
       },
     );
-    _navigationWatchdog.setForeground(
-      WidgetsBinding.instance.lifecycleState == null ||
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    _startupStallWatchdog = GameNavigationWatchdog(
+      timeout: gameStartupStallDelay,
+      onTimeout: (epoch) {
+        if (!_isUsableNavigation(epoch) ||
+            !_startupCheckActive ||
+            _startupOverlayDismissed) {
+          return;
+        }
+        if (_startupState == GameStartupState.ready &&
+            _startupActivity == null) {
+          setState(_closeStartupOverlay);
+          return;
+        }
+        setState(() => _startupStalled = true);
+      },
     );
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _navigationWatchdog.setForeground(_foreground);
+    _startupStallWatchdog.setForeground(_foreground);
     WidgetsBinding.instance.addObserver(this);
     _activeCaptureMode = widget.captureModeController.mode;
     _webViewController = WebViewController();
@@ -860,10 +989,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       gameLocalHomeHtml,
       gameFrameReloadPort: MethodChannelGameFrameReloadPort(),
       compatibilityReady: _compatibilityReady,
+      waitForSurfaceReady: () => _frameRateReady,
+      isActive: () => mounted && !_disposed,
       prepareForRealNavigation: _prepareCapture,
       synchronizeGamePresentation: () =>
           _synchronizeGamePresentation(forceNativeFit: true),
       beforeNavigation: _beginNavigation,
+      navigationEpoch: () => _navigationEpoch,
+      onGameFrameReloaded: _onGameFrameReloaded,
     );
     _bindings = GameWebViewBindingCoordinator(
       browserController: widget.browserController,
@@ -874,7 +1007,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       onNetworkSettingsChanged: _onNetworkSettingsChanged,
       onCaptureModeChanged: _handleCaptureModeChanged,
     );
-    _frameRateReady = _configureFrameRate();
+    _frameRateReady = _startFrameRatePreparation();
 
     _webViewController
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
@@ -906,12 +1039,22 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       ..setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _onNavigationRequest,
+          onProgress: _onPageProgress,
           onPageStarted: (url) {
             if (_disposed || !mounted) return;
-            _startupCoordinator.acknowledgeNavigation(Uri.tryParse(url));
-            _navigationPolicy.onPageStarted(Uri.tryParse(url));
-            _beginNavigation(Uri.tryParse(url));
+            final uri = Uri.tryParse(url);
+            _startupCoordinator.acknowledgeNavigation(uri);
+            _navigationPolicy.onPageStarted(uri);
+            _beginNavigation(uri, newStartupCheck: false);
             _awaitingNavigationStart = false;
+            if (classifyGamePage(uri) == GamePageCategory.login ||
+                (uri != null &&
+                    uri.scheme != 'http' &&
+                    uri.scheme != 'https')) {
+              setState(_closeStartupOverlay);
+            } else {
+              _startStartupActivityPolling();
+            }
             _frameRateRuntimeController?.onPageStarted();
             widget.controller.onPageStarted(url);
             widget.browserController.onPageStarted(url);
@@ -927,7 +1070,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
           onHttpError: (error) {
             if (!mounted || _disposed) return;
             final code = error.response?.statusCode;
-            if (code == null) return;
+            if (code == null || code < 400) return;
             final requestedUri = error.request?.uri;
             // The Flutter Android plugin forwards the URI but omits the
             // native isForMainFrame flag for HTTP errors.
@@ -941,22 +1084,22 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
               errorCode: code,
               isMainFrame: mainFrame,
             );
-            if (!mainFrame) return;
-            _failedNavigationEpoch = _navigationEpoch;
-            _navigationWatchdog.complete(_navigationEpoch);
-            _pageReadiness.pageStarted();
-            final message = '游戏页面加载失败 [HTTP $code]，请重新加载或检查网络。';
-            widget.controller.onWebResourceError(message);
-            widget.browserController.onWebResourceError(
-              description: message,
-              isForMainFrame: true,
-            );
-            _reportRecoverableError(message);
+            if (mainFrame || _isCriticalStartupResource(requestedUri)) {
+              _reportWebStartupFailure(
+                isForMainFrame: mainFrame,
+                uri: requestedUri,
+                errorCode: code,
+              );
+            }
           },
           onWebResourceError: (error) {
             if (_disposed || !mounted) return;
-            final isForMainFrame = error.isForMainFrame ?? true;
-            final errorUri = Uri.tryParse(error.url ?? '');
+            final errorUri = error.url == null
+                ? null
+                : Uri.tryParse(error.url!);
+            final isForMainFrame =
+                error.isForMainFrame ??
+                (!_startupCheckActive || !isGameBootstrapResource(errorUri));
             if (isForMainFrame &&
                 errorUri?.hasScheme == true &&
                 _navigationUri != null &&
@@ -969,29 +1112,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
               errorCode: error.errorCode,
               isMainFrame: isForMainFrame,
             );
-            if (isForMainFrame) {
-              _failedNavigationEpoch = _navigationEpoch;
-              _navigationWatchdog.complete(_navigationEpoch);
-              _pageReadiness.pageStarted();
-              widget.controller.onWebResourceError(error.description);
-              // Check if it's an SSL error (usually -11 on Android, but flutter maps to description)
-              if (error.description.toLowerCase().contains('ssl') ||
-                  error.description.toLowerCase().contains('cert')) {
-                widget.browserController.onWebResourceError(
-                  description: '安全证书错误：可能是岛风GO证书未受信任或网络被劫持。',
-                  isForMainFrame: isForMainFrame,
-                );
-                _reportRecoverableError('安全证书错误：可能是岛风GO证书未受信任或网络被劫持。');
-                return;
-              }
-              _reportRecoverableError(
-                '游戏页面加载失败 [${error.errorCode}]，请重新加载或检查网络。',
+            if (isForMainFrame || _isCriticalStartupResource(errorUri)) {
+              _reportWebStartupFailure(
+                isForMainFrame: isForMainFrame,
+                uri: errorUri ?? _navigationUri,
+                errorCode: error.errorCode,
+                description: error.description,
               );
             }
-            widget.browserController.onWebResourceError(
-              description: error.description,
-              isForMainFrame: isForMainFrame,
-            );
           },
         ),
       );
@@ -1003,6 +1131,18 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
   void didUpdateWidget(covariant GameWebView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_disposed) return;
+    if (!identical(
+      oldWidget.gameStartupCheckSettingsController,
+      widget.gameStartupCheckSettingsController,
+    )) {
+      oldWidget.gameStartupCheckSettingsController?.removeListener(
+        _onStartupCheckChanged,
+      );
+      widget.gameStartupCheckSettingsController?.addListener(
+        _onStartupCheckChanged,
+      );
+      _onStartupCheckChanged();
+    }
     if (oldWidget.startupTimeout != widget.startupTimeout) {
       _startupCoordinator.updateTimeout(
         widget.startupTimeout ?? const Duration(seconds: 10),
@@ -1010,6 +1150,10 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     }
 
     final startupDependenciesChanged =
+        !identical(
+          oldWidget.frameRatePortFactory,
+          widget.frameRatePortFactory,
+        ) ||
         !identical(
           oldWidget.networkSettingsController,
           widget.networkSettingsController,
@@ -1033,7 +1177,10 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     if (startupContextChanged) {
       _startupEpoch += 1;
       _navigationEpoch += 1;
+      _navigationElapsed.stop();
       _navigationWatchdog.cancel();
+      _startupStallWatchdog.cancel();
+      _stopStartupActivityPolling();
       if (_hasNavigated && !_pageReadiness.isReady) {
         _navigationWatchdog.start(
           _navigationEpoch,
@@ -1060,13 +1207,10 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
           : _bindings.startupOrchestrator,
     );
 
-    if (!identical(
-      oldWidget.frameRateSettingsController,
-      widget.frameRateSettingsController,
-    )) {
+    if (startupDependenciesChanged) {
       _frameRateRuntimeController?.dispose();
       _frameRateRuntimeController = null;
-      _frameRateReady = _configureFrameRate();
+      _frameRateReady = _startFrameRatePreparation();
     }
     if (oldWidget.renderingMode != widget.renderingMode) {
       _compatibilityReady = _configureCompatibility();
@@ -1086,7 +1230,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _navigationWatchdog.setForeground(state == AppLifecycleState.resumed);
+    _foreground = state == AppLifecycleState.resumed;
+    _navigationWatchdog.setForeground(_foreground);
+    _startupStallWatchdog.setForeground(_foreground);
+    if (_foreground) {
+      _startStartupActivityPolling();
+    } else {
+      _stopStartupActivityPolling();
+    }
     _frameRateRuntimeController?.onLifecycleChanged(state);
   }
 
@@ -1122,7 +1273,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     var waitingForPageCommandResponse = false;
     try {
       if (!_isCurrentStartup(startupEpoch, orchestrator)) return;
-      setState(() => _startupState = GameStartupState.applyingNetwork);
+      setState(() {
+        _startupCheckActive = _startupCheckEnabled;
+        _startupState = GameStartupState.applyingNetwork;
+        _startupFailure = null;
+        _startupFailureDismissed = false;
+        _beginStartupOverlay();
+        _beginStartupStage(GameStartupStage.preparing);
+      });
 
       await _startupCoordinator.waitForStage(compatibilityReady);
       if (!_isCurrentStartup(startupEpoch, orchestrator)) return;
@@ -1135,7 +1293,17 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       if (!_isCurrentStartup(startupEpoch, orchestrator)) return;
 
       if (!result.success && networkSettings.mode != NetworkMode.system) {
-        _reportRecoverableError('网络设置应用失败 [${result.code}]: ${result.message}');
+        if (result.code == localHttpProxyUnreachable) {
+          final failure = gameStartupLocalProxyFailure(
+            _l10n,
+            address: result.host,
+          );
+          _reportRecoverableError(failure.message, failure: failure);
+        } else {
+          _reportRecoverableError(
+            '网络设置应用失败 [${result.code}]: ${result.message}',
+          );
+        }
         return;
       }
 
@@ -1162,11 +1330,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
             waitingForPageCommandResponse = true;
             try {
               if (retryNavigation && _hasNavigated) {
-                _beginNavigation(_navigationUri ?? initialAddress);
+                _beginNavigation(
+                  _navigationUri ?? initialAddress,
+                  newStartupCheck: false,
+                );
                 await _webViewController.reload();
               } else {
                 await _startupCoordinator.navigateOnce(initialAddress, () {
-                  _beginNavigation(initialAddress);
+                  _beginNavigation(initialAddress, newStartupCheck: false);
                   return _webViewController.loadRequest(initialAddress);
                 });
               }
@@ -1198,7 +1369,9 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       }
       debugPrint('Game WebView startup failed: $error\n$stackTrace');
       if (_isCurrentStartup(startupEpoch, orchestrator)) {
-        _reportRecoverableError('游戏页面启动失败：$error');
+        _reportRecoverableError(
+          _l10n.gameWebViewStartupFailed(error.runtimeType.toString()),
+        );
       }
     }
   }
@@ -1213,8 +1386,16 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
         identical(orchestrator, _bindings.startupOrchestrator);
   }
 
-  void _reportRecoverableError(String message) {
+  void _reportRecoverableError(
+    String message, {
+    GameStartupStage? stage,
+    GameStartupFailure? failure,
+  }) {
     if (!mounted || _disposed) return;
+    _startupEpoch += 1;
+    // A completed binding also serves later settings changes and toolbar reloads.
+    // Only an unfinished installation should be cancelled by a page error.
+    if (_frameRatePreparationPending) _cancelFrameRatePreparation();
     if (_failedNavigationEpoch != _navigationEpoch) {
       _emitLoadEvent(GameLoadPhase.failed);
     }
@@ -1222,8 +1403,246 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     _navigationWatchdog.complete(_navigationEpoch);
     setState(() {
       _startupState = GameStartupState.error;
-      _startupErrorMessage = message;
+      _startupStage = stage ?? _startupStage;
+      _startupFailure =
+          failure ?? GameStartupFailure(runtimeMessageText(context, message));
+      _startupFailureDismissed = false;
+      _startupStalled = false;
+      _closeStartupOverlay();
     });
+  }
+
+  void _dismissStartupFailure() {
+    if (_startupFailure == null || _startupFailureDismissed) return;
+    setState(() => _startupFailureDismissed = true);
+  }
+
+  bool get _isGameStartupPage => switch (classifyGamePage(_navigationUri)) {
+    GamePageCategory.gameEntry ||
+    GamePageCategory.gameServer ||
+    GamePageCategory.ooi => true,
+    _ => false,
+  };
+
+  bool _isCriticalStartupResource(Uri? uri) {
+    if (!_startupCheckActive ||
+        _awaitingNavigationStart ||
+        !_isGameStartupPage ||
+        !isGameBootstrapResource(uri)) {
+      return false;
+    }
+    if (_startupState == GameStartupState.loadingGame) {
+      return _presentationState != GamePresentationState.web;
+    }
+    // A recognized canvas can be visible before its last bootstrap response.
+    // Bound the check to this startup so later gameplay resource errors stay
+    // in the existing browser path.
+    return _startupState == GameStartupState.ready &&
+        _presentationState == GamePresentationState.game &&
+        _navigationElapsed.isRunning &&
+        _navigationElapsed.elapsed <= widget.navigationTimeout;
+  }
+
+  String _legacyPageFailureMessage(int errorCode, String? description) {
+    final text = description?.toLowerCase();
+    if (text?.contains('ssl') == true || text?.contains('cert') == true) {
+      return runtimeMessageText(context, '安全证书错误：可能是岛风GO证书未受信任或网络被劫持。');
+    }
+    final code = errorCode >= 400 && errorCode <= 599
+        ? 'HTTP $errorCode'
+        : '$errorCode';
+    return _l10n.gameWebViewPageLoadFailed(code);
+  }
+
+  void _reportWebStartupFailure({
+    required bool isForMainFrame,
+    required Uri? uri,
+    required int errorCode,
+    String? description,
+  }) {
+    if (!_isUsableNavigation(_navigationEpoch)) return;
+    final stage = isForMainFrame
+        ? GameStartupStage.page
+        : GameStartupStage.game;
+    final failure = !_startupCheckActive
+        ? GameStartupFailure(_legacyPageFailureMessage(errorCode, description))
+        : isForMainFrame
+        ? gameStartupWebFailure(
+            _l10n,
+            stage: stage,
+            uri: uri,
+            errorCode: errorCode,
+            description: description,
+          )
+        : gameStartupGadgetFailure(
+            _l10n,
+            errorCode: errorCode,
+            description: description,
+          );
+    _failedNavigationEpoch = _navigationEpoch;
+    _pageReadiness.pageStarted();
+    widget.controller.onWebResourceError(failure.message);
+    widget.browserController.onWebResourceError(
+      description: failure.message,
+      isForMainFrame: isForMainFrame,
+    );
+    _reportRecoverableError(failure.message, stage: stage, failure: failure);
+  }
+
+  void _beginStartupStage(GameStartupStage stage) {
+    _startupStage = stage;
+    _pageProgress.value = null;
+    _startupStalled = false;
+    if (_startupCheckActive) _startupStallWatchdog.start(_navigationEpoch);
+  }
+
+  void _beginStartupOverlay({bool keepDelay = false}) {
+    if (!_startupCheckActive) {
+      _closeStartupOverlay();
+      return;
+    }
+    _stopStartupActivityPolling();
+    _startupActivity = null;
+    _startupActivitySampled = false;
+    _minimumStartupActivityId = _latestStartupActivityId + 1;
+    if (keepDelay &&
+        !_startupOverlayDismissed &&
+        (_startupOverlayVisible || _startupOverlayDelay != null)) {
+      return;
+    }
+    _startupOverlayDelay?.cancel();
+    _startupOverlayVisible = false;
+    _startupOverlayDismissed = false;
+    _startupOverlayDelay = Timer(_startupOverlayInterval, () {
+      _startupOverlayDelay = null;
+      if (mounted && !_disposed && !_startupOverlayDismissed) {
+        setState(() => _startupOverlayVisible = true);
+      }
+    });
+  }
+
+  void _closeStartupOverlay() {
+    _startupOverlayDelay?.cancel();
+    _startupOverlayDelay = null;
+    _startupOverlayDismissed = true;
+    _startupOverlayVisible = false;
+    _startupStallWatchdog.complete(_navigationEpoch);
+    _stopStartupActivityPolling();
+  }
+
+  void _stopStartupActivityPolling() {
+    _startupActivityRevision++;
+    _startupActivityPoll?.cancel();
+    _startupActivityPoll = null;
+  }
+
+  void _startStartupActivityPolling() {
+    _stopStartupActivityPolling();
+    if (!_startupCheckActive ||
+        !_foreground ||
+        _disposed ||
+        !_hasNavigated ||
+        _awaitingNavigationStart ||
+        _startupOverlayDismissed ||
+        _startupStage == GameStartupStage.preparing) {
+      return;
+    }
+    final revision = _startupActivityRevision;
+    final epoch = _navigationEpoch;
+    Future<void> poll() async {
+      GameStartupActivitySnapshot? activity;
+      try {
+        activity = await widget.startupActivityPort.snapshot(
+          nativeActivity: false,
+        );
+      } catch (_) {
+        // Losing startup telemetry does not stop the WebView.
+      }
+      if (!_isUsableNavigation(epoch) || revision != _startupActivityRevision) {
+        return;
+      }
+      if (activity == null) {
+        _startupActivitySampled = true;
+        if (_startupState == GameStartupState.ready &&
+            _startupActivity == null) {
+          setState(_closeStartupOverlay);
+        }
+      } else {
+        _applyStartupActivity(activity);
+      }
+      if (revision == _startupActivityRevision) {
+        _startupActivityPoll = Timer(
+          _startupOverlayInterval,
+          () => unawaited(poll()),
+        );
+      }
+    }
+
+    unawaited(poll());
+  }
+
+  void _applyStartupActivity(GameStartupActivitySnapshot activity) {
+    final id = activity.navigationId;
+    if (id < _latestStartupActivityId || id < _minimumStartupActivityId) {
+      return;
+    }
+    _latestStartupActivityId = id;
+    _startupActivitySampled = true;
+    final previous = _startupActivity;
+    final previousCount = previous != null && previous.navigationId == id
+        ? previous.requestCount
+        : 0;
+    _startupActivity = activity;
+    if (activity.gameApi) {
+      _navigationWatchdog.complete(_navigationEpoch);
+      setState(_closeStartupOverlay);
+      return;
+    }
+    final resourcesChanged =
+        activity.gameResources != (previous?.gameResources ?? false);
+    final requestProgress = activity.requestCount > previousCount;
+    if (resourcesChanged || requestProgress) {
+      _startupStallWatchdog.start(_navigationEpoch);
+      if (resourcesChanged || activity.gameResources || _startupStalled) {
+        setState(() {
+          _startupStalled = false;
+          if (_startupStage != GameStartupStage.game &&
+              activity.gameResources) {
+            _beginStartupStage(GameStartupStage.game);
+          }
+        });
+      }
+    }
+  }
+
+  void _onGameFrameReloaded(int epoch) {
+    if (!_isUsableNavigation(epoch) ||
+        _startupFailure != null ||
+        !_startupCheckEnabled) {
+      return;
+    }
+    setState(() {
+      _startupCheckActive = true;
+      _beginStartupOverlay();
+      _beginStartupStage(GameStartupStage.game);
+    });
+    _startStartupActivityPolling();
+  }
+
+  void _onPageProgress(int progress) {
+    if (!_startupCheckActive ||
+        !_isUsableNavigation(_navigationEpoch) ||
+        _awaitingNavigationStart ||
+        _startupOverlayDismissed ||
+        _startupState != GameStartupState.loadingGame ||
+        _startupStage != GameStartupStage.page ||
+        progress <= (_pageProgress.value ?? 0) ||
+        progress > 100) {
+      return;
+    }
+    _pageProgress.value = progress;
+    _startupStallWatchdog.start(_navigationEpoch);
+    if (_startupStalled) setState(() => _startupStalled = false);
   }
 
   Future<void> _attachAudioPortOnce() async {
@@ -1243,6 +1662,11 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       return;
     }
     try {
+      if (_startupState == GameStartupState.loadingGame &&
+          _startupStage == GameStartupStage.page &&
+          _isGameStartupPage) {
+        setState(() => _beginStartupStage(GameStartupStage.game));
+      }
       _emitLoadEvent(GameLoadPhase.documentFinished);
       widget.controller.onPageFinished(url);
       widget.browserController.onPageFinished(url);
@@ -1268,7 +1692,9 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     } catch (error, stackTrace) {
       debugPrint('Game WebView page finish failed: $error\n$stackTrace');
       if (_isUsableNavigation(navigationEpoch)) {
-        _reportRecoverableError('游戏页面准备失败：$error');
+        _reportRecoverableError(
+          _l10n.gameWebViewPagePreparationFailed(error.runtimeType.toString()),
+        );
       }
     }
   }
@@ -1339,6 +1765,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     required bool runRuntime,
     required bool forceNativeFit,
   }) async {
+    if (!await _awaitFitCancellation(navigationEpoch)) return;
     final gameSurfaceResult = await _startupCoordinator.waitForStage(
       _webViewController.runJavaScriptReturningResult(
         runRuntime ? gamePageAlignmentScript : _readPresentationScript,
@@ -1360,6 +1787,9 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     if (!_isUsableNavigation(navigationEpoch)) return;
     if (state != _presentationState) {
       _presentationState = state;
+      if (state == GamePresentationState.web && !_startupOverlayDismissed) {
+        setState(_closeStartupOverlay);
+      }
       if (state == GamePresentationState.pending) {
         _emitLoadEvent(GameLoadPhase.bodyWaiting);
         if (_documentFinished && _startupState == GameStartupState.ready) {
@@ -1367,7 +1797,12 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
             _navigationEpoch,
             timeout: widget.navigationTimeout,
           );
-          setState(() => _startupState = GameStartupState.loadingGame);
+          setState(() {
+            _startupState = GameStartupState.loadingGame;
+            if (_startupOverlayDismissed) _beginStartupOverlay();
+            _beginStartupStage(GameStartupStage.game);
+          });
+          _startStartupActivityPolling();
         }
       }
       if (state == GamePresentationState.game) {
@@ -1384,6 +1819,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     if (_webViewController.platform is AndroidWebViewController &&
         (state != _appliedPresentationState ||
             (forceNativeFit && state == GamePresentationState.game))) {
+      if (!await _awaitFitCancellation(navigationEpoch)) return;
       switch (action) {
         case GamePresentationPlatformAction.bind:
           await _startupCoordinator.waitForStage(
@@ -1403,6 +1839,7 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     }
     if (state == GamePresentationState.game &&
         (state != _appliedPresentationState || forceNativeFit)) {
+      if (!await _awaitFitCancellation(navigationEpoch)) return;
       await _startupCoordinator.waitForStage(
         _webViewController.runJavaScript('''
           if (window.__yahagiMobileAlignGame) window.__yahagiMobileAlignGame();
@@ -1414,12 +1851,22 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     _completePresentationIfReady();
   }
 
-  void _beginNavigation(Uri? uri) {
+  void _beginNavigation(Uri? uri, {bool newStartupCheck = true}) {
     if (!mounted || _disposed) return;
     _hasNavigated = true;
     _navigationEpoch += 1;
+    if (_webViewController.platform is AndroidWebViewController) {
+      final previous = _pendingFitCancellation;
+      final current = _cancelPendingNativeFit();
+      _pendingFitCancellation = Future.wait<void>([
+        previous,
+        current,
+      ]).then<void>((_) {});
+    }
     _navigationUri = uri ?? _navigationUri;
-    _navigationStartedAt = DateTime.now();
+    _navigationElapsed
+      ..reset()
+      ..start();
     _failedNavigationEpoch = null;
     _awaitingNavigationStart = true;
     _documentFinished = false;
@@ -1432,9 +1879,28 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     );
     _emitLoadEvent(GameLoadPhase.navigationStarted);
     setState(() {
+      if (newStartupCheck) _startupCheckActive = _startupCheckEnabled;
       _startupState = GameStartupState.loadingGame;
-      _startupErrorMessage = '';
+      _startupFailure = null;
+      _startupFailureDismissed = false;
+      _beginStartupOverlay(keepDelay: true);
+      _beginStartupStage(GameStartupStage.page);
     });
+  }
+
+  Future<void> _cancelPendingNativeFit() async {
+    try {
+      await _scaleChannel.invokeMethod<void>('cancelPendingFit');
+    } on MissingPluginException {
+      // Other platforms and older Android providers have no native barrier.
+    } on PlatformException {
+      // Navigation must remain usable if native cancellation is unavailable.
+    }
+  }
+
+  Future<bool> _awaitFitCancellation(int navigationEpoch) async {
+    await _pendingFitCancellation;
+    return _isUsableNavigation(navigationEpoch);
   }
 
   void _emitLoadEvent(
@@ -1442,15 +1908,12 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     int? errorCode,
     bool? isMainFrame,
   }) {
-    final duration = _navigationStartedAt == null
-        ? 0
-        : DateTime.now().difference(_navigationStartedAt!).inMilliseconds;
     try {
       widget.onLoadEvent?.call(
         GameLoadEvent(
           phase: phase,
           navigationEpoch: _navigationEpoch,
-          durationMs: duration < 0 ? 0 : duration,
+          durationMs: _navigationElapsed.elapsedMilliseconds,
           pageCategory: classifyGamePage(_navigationUri),
           errorCode: errorCode,
           isMainFrame: isMainFrame,
@@ -1478,7 +1941,12 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
             ? GameLoadPhase.loginVisible
             : GameLoadPhase.visible,
       );
-      setState(() => _startupState = GameStartupState.ready);
+      setState(() {
+        _startupState = GameStartupState.ready;
+        if (_startupActivitySampled && _startupActivity == null) {
+          _closeStartupOverlay();
+        }
+      });
     }
   }
 
@@ -1503,7 +1971,11 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
         onError: (error, stackTrace) {
           debugPrint('Game WebView capture update failed: $error\n$stackTrace');
           if (_isCurrentBinding(bindingEpoch, orchestrator)) {
-            _reportRecoverableError('抓包模式更新失败：$error');
+            _reportRecoverableError(
+              _l10n.gameWebViewCaptureModeUpdateFailed(
+                error.runtimeType.toString(),
+              ),
+            );
           }
         },
       ),
@@ -1542,28 +2014,89 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _configureFrameRate() async {
+  Future<void> _startFrameRatePreparation() {
+    _cancelFrameRatePreparation();
+    final cancelled = Completer<void>();
+    _frameRatePreparationCancelled = cancelled;
+    _frameRatePreparationPending = true;
+    final preparation =
+        Future.any<void>([
+          _configureFrameRate(cancelled.future),
+          cancelled.future.then<void>(
+            (_) => throw const GameFrameRateConfigurationCancelledException(),
+          ),
+        ]).whenComplete(() {
+          if (identical(_frameRatePreparationCancelled, cancelled)) {
+            _frameRatePreparationPending = false;
+          }
+        });
+    // Startup may still be awaiting compatibility/network settings. Observe an
+    // early native failure now; awaiting the original future still propagates it.
+    unawaited(preparation.catchError((Object _, StackTrace _) {}));
+    return preparation;
+  }
+
+  void _cancelFrameRatePreparation() {
+    _frameRateBindingGeneration++;
+    _frameRatePreparationPending = false;
+    final cancelled = _frameRatePreparationCancelled;
+    _frameRatePreparationCancelled = null;
+    if (cancelled != null && !cancelled.isCompleted) cancelled.complete();
+  }
+
+  Future<void> _configureFrameRate(Future<void> cancelled) async {
     final controller = widget.frameRateSettingsController;
-    if (controller == null) return;
     final bindingEpoch = _bindingEpoch;
+    final generation = ++_frameRateBindingGeneration;
     final orchestrator = _bindings.startupOrchestrator;
+    bool isActive() =>
+        generation == _frameRateBindingGeneration &&
+        _isCurrentBinding(bindingEpoch, orchestrator);
     await WidgetsBinding.instance.endOfFrame;
-    if (!_isCurrentBinding(bindingEpoch, orchestrator)) return;
-    try {
-      final supported = await orchestrator.attachFrameRatePlatformPort();
-      if (!_isCurrentBinding(bindingEpoch, orchestrator)) return;
-      if (!supported) return;
-      final runtimeController = GameFrameRateRuntimeController(
-        settings: controller,
-        port: createGameFrameRateRuntimePort(_webViewController),
+    if (!isActive()) throw const GameFrameRateConfigurationCancelledException();
+    final port =
+        widget.frameRatePortFactory?.call() ??
+        (_webViewController.platform is AndroidWebViewController
+            ? MethodChannelGameFrameRatePort(
+                isActive: isActive,
+                cancelled: cancelled,
+              )
+            : const UnsupportedGameFrameRatePort());
+    var supported = false;
+    if (port is UnsupportedGameFrameRatePort) {
+      // Keep non-Android implementations on their existing platform path.
+      if (controller == null) return;
+      supported = await orchestrator.attachFrameRatePlatformPort();
+    } else if (controller != null) {
+      supported = await controller.attachPortForStartup(
+        port,
+        cancelled: cancelled,
+        isActive: isActive,
       );
-      _frameRateRuntimeController = runtimeController;
-      final lifecycleState = WidgetsBinding.instance.lifecycleState;
-      if (lifecycleState != null) {
-        runtimeController.onLifecycleChanged(lifecycleState);
+    } else {
+      try {
+        // Both Android bridges inspect the same native view tree. This real
+        // frame-rate installation acknowledges that the one WebView is mounted;
+        // a Flutter frame ending alone does not. Keep this once per binding,
+        // before the frame-reload bridge and first navigation, even when no
+        // settings controller was supplied by an embedder.
+        await port.configure(GameFrameRateMode.automatic);
+        supported = true;
+      } on PlatformException catch (error) {
+        if (error.code != 'frame_rate_unsupported') rethrow;
+        supported = false;
       }
-    } catch (error, stackTrace) {
-      debugPrint('Frame-rate runtime unavailable: $error\n$stackTrace');
+    }
+    if (!isActive()) throw const GameFrameRateConfigurationCancelledException();
+    if (!supported || controller == null) return;
+    final runtimeController = GameFrameRateRuntimeController(
+      settings: controller,
+      port: createGameFrameRateRuntimePort(_webViewController),
+    );
+    _frameRateRuntimeController = runtimeController;
+    final lifecycleState = WidgetsBinding.instance.lifecycleState;
+    if (lifecycleState != null) {
+      runtimeController.onLifecycleChanged(lifecycleState);
     }
   }
 
@@ -1593,13 +2126,27 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final showFailure = _startupFailure != null && !_startupFailureDismissed;
     return Stack(
       children: [
         _buildWebView(),
-        if (_startupState != GameStartupState.ready)
-          Container(
-            color: appColor(context, Color(0xff102431)),
-            child: Center(child: _buildStartupOverlay()),
+        if (!_startupCheckActive && _startupState != GameStartupState.ready)
+          Positioned.fill(
+            child: ColoredBox(
+              color: appColor(context, const Color(0xff102431)),
+              child: Center(child: _buildLegacyStartupOverlay()),
+            ),
+          )
+        else if (_startupCheckActive && (_startupOverlayVisible || showFailure))
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: _startupFailure == null && !_startupStalled,
+              child: ValueListenableBuilder<int?>(
+                valueListenable: _pageProgress,
+                builder: (context, pageProgress, _) =>
+                    _buildStartupOverlay(pageProgress),
+              ),
+            ),
           ),
       ],
     );
@@ -1662,69 +2209,86 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildStartupOverlay() {
-    if (_startupState == GameStartupState.error) {
+  Widget _buildStartupOverlay(int? pageProgress) => GameStartupOverlay(
+    stage: _startupStage,
+    pageProgress: pageProgress,
+    compact: _startupActivity?.gameResources == true,
+    requestCount: _startupActivity?.requestCount,
+    stalled: _startupStalled,
+    failure: _startupFailure,
+    statusText: _startupStage == GameStartupStage.game
+        ? runtimeMessageText(context, '正在等待游戏本体...')
+        : null,
+    retryKey: const Key('game-webview-page-reload'),
+    onRetry: !_retryInProgress && (_startupFailure != null || _startupStalled)
+        ? () => unawaited(_retryPage())
+        : null,
+    onRetryWithSystemNetwork: !_retryInProgress && _startupFailure != null
+        ? () => unawaited(_retryWithSystemNetwork())
+        : null,
+    onClose: _startupFailure == null ? null : _dismissStartupFailure,
+  );
+
+  Widget _buildLegacyStartupOverlay() {
+    final failure = _startupFailure;
+    if (failure == null) {
+      final status = switch (_startupState) {
+        GameStartupState.loadingSettings => '正在读取配置...',
+        GameStartupState.applyingNetwork => '正在应用网络设置...',
+        GameStartupState.networkReady => '网络配置完毕，准备加载游戏...',
+        GameStartupState.loadingGame
+            when _documentFinished &&
+                _presentationState == GamePresentationState.pending =>
+          '正在等待游戏本体...',
+        GameStartupState.loadingGame => '正在加载游戏页面...',
+        _ => '准备就绪...',
+      };
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.error_outline,
-            color: appColor(context, Colors.redAccent),
-            size: 48,
-          ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0),
-            child: Text(
-              runtimeMessageText(context, _startupErrorMessage),
-              style: TextStyle(
-                color: appColor(context, Colors.redAccent),
-                fontSize: 14,
-              ),
-              textAlign: TextAlign.center,
-            ),
+          CircularProgressIndicator(
+            color: appColor(context, const Color(0xffd4a85f)),
           ),
           const SizedBox(height: 24),
-          ElevatedButton.icon(
-            key: const Key('game-webview-page-reload'),
-            onPressed: _retryInProgress ? null : () => unawaited(_retryPage()),
-            icon: const Icon(Icons.refresh),
-            label: Text(
-              (AppLocalizations.of(context) ??
-                      lookupAppLocalizations(const Locale('zh')))
-                  .reloadGame,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton.icon(
-            onPressed: () {
-              unawaited(_retryWithSystemNetwork());
-            },
-            icon: const Icon(Icons.public),
-            label: Text(
-              (AppLocalizations.of(context) ??
-                      lookupAppLocalizations(const Locale('zh')))
-                  .retryWithSystemNetwork,
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: appColor(context, Color(0xff183631)),
-              foregroundColor: appColor(context, Color(0xff80c8bd)),
+          Text(
+            runtimeMessageText(context, status),
+            style: TextStyle(
+              color: appColor(context, const Color(0xff8197a5)),
+              fontSize: 14,
             ),
           ),
         ],
       );
     }
-
+    final errorColor = appColor(context, Colors.redAccent);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircularProgressIndicator(color: appColor(context, Color(0xffd4a85f))),
+        Icon(Icons.error_outline, color: errorColor, size: 48),
+        const SizedBox(height: 16),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            failure.message,
+            style: TextStyle(color: errorColor, fontSize: 14),
+            textAlign: TextAlign.center,
+          ),
+        ),
         const SizedBox(height: 24),
-        Text(
-          runtimeMessageText(context, _getStartupStatusText()),
-          style: TextStyle(
-            color: appColor(context, Color(0xff8197a5)),
-            fontSize: 14,
+        ElevatedButton.icon(
+          key: const Key('game-webview-page-reload'),
+          onPressed: _retryInProgress ? null : () => unawaited(_retryPage()),
+          icon: const Icon(Icons.refresh),
+          label: Text(_l10n.reloadGame),
+        ),
+        const SizedBox(height: 8),
+        ElevatedButton.icon(
+          onPressed: () => unawaited(_retryWithSystemNetwork()),
+          icon: const Icon(Icons.public),
+          label: Text(_l10n.retryWithSystemNetwork),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: appColor(context, const Color(0xff183631)),
+            foregroundColor: appColor(context, const Color(0xff80c8bd)),
           ),
         ),
       ],
@@ -1744,11 +2308,14 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
       );
       if (!mounted || _disposed) return;
       _emitLoadEvent(GameLoadPhase.retry);
+      _renewFrameRatePreparation();
       await _executeStartupSequence(retryNavigation: true);
     } catch (error, stackTrace) {
       debugPrint('Game WebView network retry failed: $error\n$stackTrace');
       if (mounted && !_disposed) {
-        _reportRecoverableError('网络重试失败：$error');
+        _reportRecoverableError(
+          _l10n.gameWebViewNetworkRetryFailed(error.runtimeType.toString()),
+        );
       }
     } finally {
       if (mounted && !_disposed) setState(() => _retryInProgress = false);
@@ -1760,38 +2327,35 @@ class _GameWebViewState extends State<GameWebView> with WidgetsBindingObserver {
     setState(() => _retryInProgress = true);
     _emitLoadEvent(GameLoadPhase.retry);
     try {
+      _renewFrameRatePreparation();
       await _executeStartupSequence(retryNavigation: true);
     } finally {
       if (mounted && !_disposed) setState(() => _retryInProgress = false);
     }
   }
 
-  String _getStartupStatusText() {
-    switch (_startupState) {
-      case GameStartupState.loadingSettings:
-        return '正在读取配置...';
-      case GameStartupState.applyingNetwork:
-        return '正在应用网络设置...';
-      case GameStartupState.networkReady:
-        return '网络配置完毕，准备加载游戏...';
-      case GameStartupState.loadingGame:
-        return _documentFinished &&
-                _presentationState == GamePresentationState.pending
-            ? '正在等待游戏本体...'
-            : '正在加载游戏页面...';
-      default:
-        return '准备就绪...';
-    }
+  void _renewFrameRatePreparation() {
+    _frameRateRuntimeController?.dispose();
+    _frameRateRuntimeController = null;
+    _frameRateReady = _startFrameRatePreparation();
   }
 
   @override
   void dispose() {
     _disposed = true;
+    widget.gameStartupCheckSettingsController?.removeListener(
+      _onStartupCheckChanged,
+    );
+    _cancelFrameRatePreparation();
     widget.toolbarController.onStageChanged(GameSurfaceStage.login);
     _startupEpoch += 1;
     _bindingEpoch += 1;
     _navigationEpoch += 1;
     _navigationWatchdog.dispose();
+    _startupStallWatchdog.dispose();
+    _startupOverlayDelay?.cancel();
+    _stopStartupActivityPolling();
+    _pageProgress.dispose();
     _captureUpdates.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _frameRateRuntimeController?.dispose();
@@ -1828,53 +2392,83 @@ final class WebViewGameBrowserPort implements GameBrowserPort {
     this.localHomeHtml, {
     required this.gameFrameReloadPort,
     Future<void>? compatibilityReady,
+    this.waitForSurfaceReady,
+    this.isActive,
     this.prepareForRealNavigation,
     required this.synchronizeGamePresentation,
     this.beforeNavigation,
+    this.navigationEpoch,
+    this.onGameFrameReloaded,
   }) : compatibilityReady = compatibilityReady ?? Future<void>.value();
 
   final WebViewController controller;
   final String localHomeHtml;
   final GameFrameReloadPort gameFrameReloadPort;
   final Future<void> compatibilityReady;
+  final Future<void> Function()? waitForSurfaceReady;
+  final bool Function()? isActive;
   final Future<void> Function()? prepareForRealNavigation;
   final Future<void> Function() synchronizeGamePresentation;
   final void Function(Uri? uri)? beforeNavigation;
+  final int Function()? navigationEpoch;
+  final ValueChanged<int>? onGameFrameReloaded;
 
-  Future<void> configureFrameReload() => gameFrameReloadPort.configure();
+  Future<void> configureFrameReload() async {
+    await waitForSurfaceReady?.call();
+    _ensureActive();
+    await gameFrameReloadPort.configure();
+    _ensureActive();
+  }
+
+  void _ensureActive() {
+    if (isActive?.call() == false) {
+      throw const GameFrameRateConfigurationCancelledException();
+    }
+  }
 
   @override
   Future<bool> canGoBack() => controller.canGoBack();
 
   @override
-  Future<void> goBack() {
+  Future<void> goBack() async {
+    await configureFrameReload();
     beforeNavigation?.call(null);
-    return controller.goBack();
+    await controller.goBack();
   }
 
   @override
   Future<void> loadUri(Uri uri) async {
     await compatibilityReady;
-    await gameFrameReloadPort.configure();
+    await configureFrameReload();
     await prepareForRealNavigation?.call();
+    _ensureActive();
     beforeNavigation?.call(uri);
     await controller.loadRequest(uri);
   }
 
   @override
-  Future<void> reload() {
+  Future<void> reload() async {
+    await configureFrameReload();
     beforeNavigation?.call(null);
-    return controller.reload();
+    await controller.reload();
   }
 
   @override
-  Future<GameFrameReloadResult> reloadGameFrame() =>
-      gameFrameReloadPort.reload();
+  Future<GameFrameReloadResult> reloadGameFrame() async {
+    await configureFrameReload();
+    final epoch = navigationEpoch?.call();
+    final result = await gameFrameReloadPort.reload();
+    if (epoch != null && result == GameFrameReloadResult.reloaded) {
+      onGameFrameReloaded?.call(epoch);
+    }
+    return result;
+  }
 
   @override
-  Future<void> showLocalHome() {
+  Future<void> showLocalHome() async {
+    await configureFrameReload();
     beforeNavigation?.call(null);
-    return controller.loadHtmlString(localHomeHtml);
+    await controller.loadHtmlString(localHomeHtml);
   }
 
   @override

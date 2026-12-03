@@ -1,3 +1,4 @@
+import '../widgets/app_segmented_style.dart';
 import '../theme/app_palette.dart';
 import '../localization/game_name_localizations.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +44,7 @@ class LiveBattleCard extends StatefulWidget {
     this.showLastFormationHint = true,
     this.enemyPreviewPosition = EnemyPreviewPosition.above,
     this.sectionOrder,
+    this.visibleSections = BattlePredictionSection.values,
     this.showLogo = true,
     this.showTitle = true,
     this.onOpenDisplaySettings,
@@ -56,6 +58,7 @@ class LiveBattleCard extends StatefulWidget {
   final bool showLastFormationHint;
   final EnemyPreviewPosition enemyPreviewPosition;
   final List<BattlePredictionSection>? sectionOrder;
+  final Iterable<BattlePredictionSection> visibleSections;
   final bool showLogo;
   final bool showTitle;
   final VoidCallback? onOpenDisplaySettings;
@@ -118,9 +121,10 @@ class _LiveBattleCardState extends State<LiveBattleCard> {
     LiveBattle? battle, {
     required bool showCurrentNode,
   }) {
-    // DashboardCard does not mount its child while collapsed. Avoid even the
-    // first lazy geometry parse until the map can be shown.
-    if (widget.collapsed || battle?.context.practice == true) {
+    // Avoid loading map geometry until the card can display it.
+    if (widget.collapsed ||
+        !widget.visibleSections.contains(BattlePredictionSection.sortieMap) ||
+        battle?.context.practice == true) {
       _cachedMapSection = null;
       return null;
     }
@@ -227,6 +231,7 @@ class _LiveBattleCardState extends State<LiveBattleCard> {
                   showLastFormationHint: widget.showLastFormationHint,
                   enemyPreviewPosition: widget.enemyPreviewPosition,
                   sectionOrder: widget.sectionOrder,
+                  visibleSections: widget.visibleSections,
                   mapSection: mapSection,
                 )
               else
@@ -240,6 +245,7 @@ class _LiveBattleCardState extends State<LiveBattleCard> {
                     showLastFormationHint: widget.showLastFormationHint,
                     enemyPreviewPosition: widget.enemyPreviewPosition,
                     sectionOrder: widget.sectionOrder,
+                    visibleSections: widget.visibleSections,
                     mapSection: mapSection,
                   ),
                 ),
@@ -285,13 +291,9 @@ class _ModeSwitch extends StatelessWidget {
       );
     }
     return Container(
-      height: 26,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: appColor(context, Color(0xff10212e)),
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: appColor(context, Color(0xff294052))),
-      ),
+      height: AppSegmentedStyle.compactHeight,
+      padding: AppSegmentedStyle.padding(compact: true),
+      decoration: AppSegmentedStyle.decoration(context, compact: true),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -328,27 +330,19 @@ class _ModeButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: appColor(
-        context,
-        selected ? const Color(0xff5b4829) : Colors.transparent,
-      ),
-      borderRadius: BorderRadius.circular(5),
+      color: AppSegmentedStyle.selection(context, selected),
+      borderRadius: AppSegmentedStyle.itemRadius(compact: true),
       child: InkWell(
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: AppSegmentedStyle.itemRadius(compact: true),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
           child: BattleUiText(
             label,
-            style: appTextStyle(
+            style: AppSegmentedStyle.textStyle(
               context,
-              TextStyle(
-                color: selected
-                    ? const Color(0xffffcf67)
-                    : const Color(0xff8197a5),
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-              ),
+              selected: selected,
+              compact: true,
             ),
           ),
         ),
@@ -364,6 +358,7 @@ class _CompactBattlePanel extends StatelessWidget {
     required this.damagePulseMode,
     required this.showLastFormationHint,
     required this.enemyPreviewPosition,
+    required this.visibleSections,
     this.sectionOrder,
     this.mapSection,
   });
@@ -374,6 +369,7 @@ class _CompactBattlePanel extends StatelessWidget {
   final bool showLastFormationHint;
   final EnemyPreviewPosition enemyPreviewPosition;
   final List<BattlePredictionSection>? sectionOrder;
+  final Iterable<BattlePredictionSection> visibleSections;
   final Widget? mapSection;
 
   @override
@@ -449,6 +445,7 @@ class _CompactBattlePanel extends StatelessWidget {
           SizedBox(height: flat ? flatSectionGap : 7),
           BattlePredictionSections(
             order: sectionOrder,
+            visibleSections: visibleSections,
             legacyEnemyPreviewPosition: enemyPreviewPosition,
             sortieMap: mapSection,
             enemyPreview: previewShips.isNotEmpty ? enemyPreview : null,
@@ -501,6 +498,7 @@ class _CompactBattlePanel extends StatelessWidget {
       children: [
         BattlePredictionSections(
           order: sectionOrder,
+          visibleSections: visibleSections,
           legacyEnemyPreviewPosition: enemyPreviewPosition,
           sortieMap: mapSection,
           predictionResult: Column(

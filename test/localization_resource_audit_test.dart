@@ -55,6 +55,13 @@ void main() {
     },
   );
 
+  test('English quest filter action agrees with the result count', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    expect(l10n.questApplyQuery(0), 'Show 0 quests');
+    expect(l10n.questApplyQuery(1), 'Show 1 quest');
+    expect(l10n.questApplyQuery(2), 'Show 2 quests');
+  });
+
   test('ARB resources have no duplicate top-level keys or empty messages', () {
     for (final locale in resources.keys) {
       final source = File('lib/l10n/app_$locale.arb').readAsStringSync();
@@ -100,6 +107,8 @@ void main() {
         'langEn',
         'gameFrameRateStable60',
         'gameFrameRateStable30',
+        'fleetTransportRankValues',
+        'fleetTransportPairedValues',
         'kcwikiReportFailureHttp',
         'senkaBoss',
         'senkaResult',
@@ -173,7 +182,6 @@ void main() {
         'langJa',
         'backgroundGameRetentionNotificationTitle',
         'startupUpdateMessage',
-        'gameResourceCacheDesc',
         'topNoticeEnabledSubtitle',
       });
     },
@@ -218,14 +226,32 @@ void main() {
       'practiceRank7',
       'practiceRank8',
       'practiceRank10',
+      // Transport results use the same S/A rank notation in both scripts.
+      'fleetTransportRankValues',
+      // Paired transport values contain only numbers and parentheses.
+      'fleetTransportPairedValues',
+      // These short briefing labels use the same characters in both scripts.
+      'briefingTabForecast',
+      'briefingTabConstruction',
+      'briefingTabRepair',
+      // Standard labels shared by both Chinese scripts.
+      'settingsGroupSubtitles',
+      // Small, medium and large are the same single-character size labels.
+      'uiFontSizeSmall',
+      'uiFontSizeMedium',
+      'uiFontSizeLarge',
+      // These established game terms use the same characters in both scripts.
+      'debuffReminderTitle',
+      'debuffReminderSettingTitle',
+      'debuffReminderSourcePort',
+      'debuffReminderSourceAirDefense',
       // 提醒方式 has identical standard spelling in both Chinese scripts.
       'advanceWarningDisplayModeTitle',
       // These battle section labels share standard Chinese spelling.
       'battlePredictionSection',
       'battleSectionOrderMoveDown',
       'battleSectionOrderMoveUp',
-      // Numeric period and established material/inventory labels share spelling.
-      'resourceTrend90d',
+      // These material and inventory labels share the same spelling.
       'resourceTrendBuildMaterial',
       'resourceTrendLatest',
       'appTitle',
@@ -246,7 +272,6 @@ void main() {
       'accepted',
       'completed',
       'questDaily',
-      'questWeekly',
       'questMonthly',
       'questOther',
       'questUnknown',
@@ -268,8 +293,6 @@ void main() {
       'lsc',
       'constructing',
       'constructComplete',
-      'resourceTrend7d',
-      'resourceTrend30d',
       'langZh',
       'langZhHant',
       'langJa',
@@ -295,8 +318,6 @@ void main() {
       // 改修 is the in-game term in both Chinese scripts; 受限 is unchanged.
       'improvement',
       'gadgetBypassRestricted',
-      // 官方ID is the same developer-facing label in both Chinese scripts.
-      'equipmentOfficialId',
       // These compact scope labels intentionally use the same wording in
       // Simplified and Traditional Chinese.
       'equipmentCompatibilityOwnedCompact',
@@ -318,14 +339,10 @@ void main() {
       // These labels use the same characters in both Chinese scripts.
       'postBattleWarningTitle',
       'logbookItemDrop',
-      // “升序/降序” are standard sorting terms in both Chinese scripts.
-      'sortAscending',
-      'sortDescending',
       'sortieCheckMapsMode',
       'mapHpGauges',
       'allMapsCleared',
       'gameRenderingModeCompatibility',
-      'settingsTabNotification',
       'notificationSound',
       'notificationPercent',
       'notificationPreempt30s',
@@ -402,6 +419,9 @@ void main() {
       'statHp',
       'topNoticeDuration10s',
       'topNoticeDuration15s',
+      // These notification labels use the same wording in both Chinese scripts.
+      'topNoticeGroupOther',
+      'topNoticeKindModernization',
       // These display labels and game terms are written the same in both scripts.
       'expCalcCardView',
       'expCalcTableView',
@@ -410,7 +430,6 @@ void main() {
       // Damage grades, dock usage and construction status are shared game terms.
       'summaryFleetHeavy',
       'summaryFleetMedium',
-      'summaryRepair',
       'summaryRepairBusy',
       'summaryConstruction',
       'summaryWarnings',
@@ -425,13 +444,28 @@ void main() {
       'practiceRank5',
       'practiceRank6',
       'practiceRank8',
+      // Transport results use the same S/A rank notation in Japanese.
+      'fleetTransportRankValues',
+      // Paired transport values contain only numbers and parentheses.
+      'fleetTransportPairedValues',
+      // 建造 and 入渠 are the original Japanese dock terms as well.
+      'briefingTabConstruction',
+      'briefingTabRepair',
+      // 字幕 is the same standard term in Chinese and Japanese.
+      'settingsGroupSubtitles',
+      // 小, 中 and 大 are standard Japanese size labels as well.
+      'uiFontSizeSmall',
+      'uiFontSizeMedium',
+      'uiFontSizeLarge',
+      // 母港 and 基地防空 are also the game's original Japanese terms.
+      'debuffReminderSourcePort',
+      'debuffReminderSourceAirDefense',
       // The warning title uses shared game terminology.
       'postBattleWarningTitle',
       // The in-game instant construction material has the same Chinese spelling.
       'resourceTrendBuildMaterial',
       'appTitle',
       'construction',
-      'settingsTabNotification',
       'notificationAnchorage',
       'notificationRepair',
       'notificationConstruction',
@@ -460,6 +494,7 @@ void main() {
       'formula33',
       // 改修 is an established UI term shared with Japanese.
       'improvement',
+      'topNoticeKindModernization',
       // These established game terms use the same spelling in Japanese.
       'armor',
       'evasion',

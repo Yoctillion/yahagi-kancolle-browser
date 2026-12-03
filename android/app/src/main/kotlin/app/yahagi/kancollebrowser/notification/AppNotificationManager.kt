@@ -30,6 +30,7 @@ object AppNotificationManager {
     private const val CHANNEL_SCHEMA_VERSION = 1
     private val channelRegistrar = NotificationChannelRegistrar()
     private val channelTypes = setOf("expedition", "repair", "anchorage", "construction", "morale", "newShip")
+    private val deliveryBlockedPackages = mutableSetOf<String>()
 
     fun initChannels(
         context: Context,
@@ -82,19 +83,38 @@ object AppNotificationManager {
     @Synchronized
     fun applySnapshot(context: Context, raw: Map<*, *>): Map<String, Any> {
         val desired = NotificationSnapshotCodec.fromMap(raw)
-        initChannels(context, desired.presentation.localeCode)
         require(desired.schemaVersion == 1) { "Unsupported notification snapshot schema" }
         require(!desired.presentation.enabled || desired.hasKnownAccountSession) {
             "Enabled notification snapshot requires an account session"
         }
         val previous = loadSnapshot(context)
-        val next = NotificationSnapshotReconciliation.beforeApply(
+        if (raw["awaitingInitialGameState"] == true && !desired.presentation.enabled &&
+            ((desired.memberId ?: 0L) == 0L || desired.memberId == previous.memberId)
+        ) {
+            return mapOf("scheduledExact" to 0, "scheduledInexact" to 0, "canceled" to 0, "failures" to emptyList<String>())
+        }
+        initChannels(context, desired.presentation.localeCode)
+        val reconciled = NotificationSnapshotReconciliation.beforeApply(
             previous = previous,
             desired = desired,
             nowEpochMs = System.currentTimeMillis(),
         )
-        val diff = NotificationSnapshotDiff.between(previous, next)
+        val obsolete = NotificationDelivery.obsoleteDeliveredAlerts(previous, reconciled)
+        val next = reconciled.copy(
+            deliveredAlerts = reconciled.deliveredAlerts - obsolete.toSet(),
+            scheduledWithExactAlarms = canScheduleExactAlarms(context),
+        )
+        val diff = NotificationSnapshotDiff.between(previous, next).let {
+            if (!alarmDeliveryAllowed(context) || previous.scheduledWithExactAlarms != next.scheduledWithExactAlarms) {
+                it.copy(upsert = next.alarms)
+            } else it
+        }
+        // Commit the new validation state before touching system registrations. Keep
+        // unfinished registrations retryable if this process stops during the update.
+        val upsertKeys = diff.upsert.mapTo(mutableSetOf(), NotificationAlarm::key)
+        saveSnapshot(context, NotificationSnapshotRecovery.afterScheduleFailures(next, upsertKeys))
         if (!previous.hasSameAccountSession(next)) clearPreviousAccountAlerts(context, previous)
+        cancelDeliveredAlerts(context, obsolete)
         val failures = mutableListOf<String>()
         val failedScheduleKeys = mutableSetOf<String>()
         val failedImmediateKeys = mutableSetOf<String>()
@@ -113,19 +133,34 @@ object AppNotificationManager {
                 failedScheduleKeys += alarm.key
             }
         }
+        val deliveredImmediate = mutableListOf<DeliveredNotificationAlert>()
         if (next.presentation.enabled) {
             next.immediateAlerts.forEach { alert ->
                 runCatching { showImmediateAlert(context, alert, next.presentation) }
+                    .onSuccess {
+                        deliveredImmediate += DeliveredNotificationAlert(alert.taskId, alert.deadlineEpochMs,
+                            "complete", NotificationDelivery.notificationIdForImmediate(alert))
+                        next.alarms.filter { it.taskId == alert.taskId &&
+                            NotificationDelivery.roundDeadline(next, it) == alert.deadlineEpochMs
+                        }.forEach { cancelAlarm(context, it.key) }
+                    }
                     .onFailure {
                         failures += "${alert.key}:notify"
                         failedImmediateKeys += alert.key
                     }
             }
         }
-        val persisted = NotificationSnapshotRecovery.afterDeliveryResults(
+        val recovered = NotificationSnapshotRecovery.afterDeliveryResults(
             desired = next,
             failedScheduleKeys = failedScheduleKeys,
             failedImmediateKeys = failedImmediateKeys,
+        )
+        val deliveredIds = deliveredImmediate.map { it.notificationId }.toSet()
+        val persisted = recovered.copy(
+            alarms = recovered.alarms.filterNot { alarm -> deliveredImmediate.any {
+                it.taskId == alarm.taskId && it.deadlineEpochMs == NotificationDelivery.roundDeadline(recovered, alarm)
+            } },
+            deliveredAlerts = recovered.deliveredAlerts.filterNot { it.notificationId in deliveredIds } + deliveredImmediate,
         )
         saveSnapshot(context, persisted)
         runCatching { updateOngoingProgress(context, persisted) }
@@ -148,14 +183,32 @@ object AppNotificationManager {
     }
 
     private fun saveSnapshot(context: Context, snapshot: NativeNotificationSnapshot) {
-        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(SNAPSHOT_KEY, NotificationSnapshotCodec.toJson(snapshot))
-            .commit()
+        val previous = loadSnapshot(context)
+        val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val json = NotificationSnapshotCodec.toJson(snapshot)
+        repeat(3) {
+            if (preferences.edit().putString(SNAPSHOT_KEY, json).commit()) {
+                deliveryBlockedPackages.remove(context.packageName)
+                return
+            }
+        }
+        deliveryBlockedPackages.add(context.packageName)
+        (previous.alarms + snapshot.alarms).map { it.key }.distinct().forEach {
+            runCatching { cancelAlarm(context, it) }
+        }
+        throw IllegalStateException("Notification snapshot persistence failed")
+    }
+
+    internal fun alarmDeliveryAllowed(context: Context): Boolean = context.packageName !in deliveryBlockedPackages
+
+    private fun cancelDeliveredAlerts(context: Context, alerts: List<DeliveredNotificationAlert>) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        alerts.forEach { manager.cancel(GAME_ALERT_TAG, it.notificationId) }
     }
 
     private fun clearPreviousAccountAlerts(context: Context, previous: NativeNotificationSnapshot) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        cancelDeliveredAlerts(context, previous.deliveredAlerts)
         previous.alarms.forEach { manager.cancel(NotificationDelivery.notificationIdForAlarm(previous, it)) }
         previous.immediateAlerts.forEach { manager.cancel(NotificationDelivery.notificationIdForImmediate(it)) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -174,13 +227,20 @@ object AppNotificationManager {
         stage: String,
     ) {
         val previous = loadSnapshot(context)
+        val alarm = previous.alarms.firstOrNull { it.key == key } ?: return
+        val delivered = DeliveredNotificationAlert(taskId,
+            NotificationDelivery.roundDeadline(previous, alarm) ?: alarm.triggerTimeEpochMs,
+            stage, NotificationDelivery.notificationIdForAlarm(previous, alarm))
         val next = NotificationSnapshotTransitions.onAlarmFired(
             previous = previous,
             key = key,
             taskId = taskId,
             stage = stage,
-        )
+        ).let { it.copy(deliveredAlerts = it.deliveredAlerts.filterNot { entry ->
+            entry.notificationId == delivered.notificationId
+        } + delivered) }
         saveSnapshot(context, next)
+        (previous.alarms.map { it.key }.toSet() - next.alarms.map { it.key }.toSet()).forEach { cancelAlarm(context, it) }
         updateOngoingProgress(context, next)
         runCatching { NotificationProgressService.sync(context, next) }
     }
@@ -195,6 +255,7 @@ object AppNotificationManager {
         saveSnapshot(context, next)
         val delayMs = NotificationDeliveryRetry.delayAfterFailure(failed.deliveryAttempts) ?: return
         val nowEpochMs = System.currentTimeMillis()
+        if (failed.stage == "preempt" && !NotificationDelivery.isCurrentPreempt(next, failed, nowEpochMs + delayMs)) return
         if (nowEpochMs - failed.triggerTimeEpochMs > NotificationDeliveryRetry.RETENTION_MS) return
         runCatching {
             scheduleAlarm(
@@ -204,6 +265,60 @@ object AppNotificationManager {
                 scheduledAtEpochMs = nowEpochMs + delayMs,
             )
         }
+    }
+
+    /** Explicit recovery signal for resume, reboot, package replacement and permission changes. */
+    @Synchronized
+    fun restoreScheduledAlarms(context: Context): Map<String, Any> {
+        if (!alarmDeliveryAllowed(context)) {
+            // A failed update made the disk snapshot stale. Only a fresh
+            // successfully committed apply may make that state eligible again.
+            return mapOf("scheduledExact" to 0, "scheduledInexact" to 0,
+                "failures" to listOf("snapshot:uncommitted-state"))
+        }
+        val previous = loadSnapshot(context)
+        val now = System.currentTimeMillis()
+        val restorable = previous.alarms.filter { NotificationDelivery.shouldRestore(previous, it, now) }
+        val obsolete = NotificationDelivery.obsoleteDeliveredAlerts(previous, previous, now)
+        val next = previous.copy(alarms = restorable, scheduledWithExactAlarms = canScheduleExactAlarms(context),
+            deliveredAlerts = previous.deliveredAlerts - obsolete.toSet())
+        saveSnapshot(context, next)
+        initChannels(context, next.presentation.localeCode)
+        cancelDeliveredAlerts(context, obsolete)
+        (previous.alarms.map { it.key }.toSet() - restorable.map { it.key }.toSet()).forEach { cancelAlarm(context, it) }
+        val failures = mutableListOf<String>()
+        val failedKeys = mutableSetOf<String>()
+        var exact = 0
+        var inexact = 0
+        restorable.forEach { alarm ->
+            runCatching {
+                if (scheduleAlarm(context, alarm, next, alarm.triggerTimeEpochMs.coerceAtLeast(now))) exact++ else inexact++
+            }.onFailure {
+                failures += "${alarm.key}:restore"
+                failedKeys += alarm.key
+            }
+        }
+        val persisted = NotificationSnapshotRecovery.afterScheduleFailures(next, failedKeys)
+        if (persisted != next) saveSnapshot(context, persisted)
+        runCatching { updateOngoingProgress(context, persisted) }.onFailure { failures += "ongoing" }
+        return mapOf("scheduledExact" to exact, "scheduledInexact" to inexact, "failures" to failures)
+    }
+
+    @Synchronized
+    internal fun deferEarlyAlarm(context: Context, alarm: NotificationAlarm, snapshot: NativeNotificationSnapshot) {
+        runCatching { scheduleAlarm(context, alarm, snapshot) }
+    }
+
+    @Synchronized
+    internal fun discardPreempt(context: Context, alarm: NotificationAlarm) {
+        val previous = loadSnapshot(context)
+        val id = NotificationDelivery.notificationIdForAlarm(previous, alarm)
+        val obsolete = previous.deliveredAlerts.filter { it.notificationId == id && it.stage == "preempt" }
+        val next = previous.copy(alarms = previous.alarms.filterNot { it.key == alarm.key },
+            deliveredAlerts = previous.deliveredAlerts - obsolete.toSet())
+        saveSnapshot(context, next)
+        cancelAlarm(context, alarm.key)
+        cancelDeliveredAlerts(context, obsolete)
     }
 
     fun canScheduleExactAlarms(context: Context): Boolean {
@@ -226,7 +341,7 @@ object AppNotificationManager {
                 channelId(type, snapshot.presentation.sound, snapshot.presentation.vibration),
             )?.importance?.let { it != NotificationManager.IMPORTANCE_NONE } == true
         }
-        val ongoingEnabled = snapshot.ongoingItems.isEmpty() ||
+        val ongoingEnabled = !snapshot.presentation.ongoingLive || snapshot.ongoingItems.isEmpty() ||
             manager.getNotificationChannel(ONGOING_CHANNEL_ID)
                 ?.importance
                 ?.let { it != NotificationManager.IMPORTANCE_NONE } == true
@@ -363,6 +478,7 @@ object AppNotificationManager {
             items.first(),
             R.id.notif_collapsed_title,
             R.id.notif_collapsed_stats,
+            R.id.notif_collapsed_static_stats,
             R.id.notif_collapsed_progress,
             presentation,
         )
@@ -370,11 +486,18 @@ object AppNotificationManager {
         val containers = intArrayOf(R.id.notif_item_1, R.id.notif_item_2, R.id.notif_item_3, R.id.notif_item_4, R.id.notif_item_5)
         val titles = intArrayOf(R.id.notif_item_1_title, R.id.notif_item_2_title, R.id.notif_item_3_title, R.id.notif_item_4_title, R.id.notif_item_5_title)
         val stats = intArrayOf(R.id.notif_item_1_stats, R.id.notif_item_2_stats, R.id.notif_item_3_stats, R.id.notif_item_4_stats, R.id.notif_item_5_stats)
+        val staticStats = intArrayOf(
+            R.id.notif_item_1_static_stats,
+            R.id.notif_item_2_static_stats,
+            R.id.notif_item_3_static_stats,
+            R.id.notif_item_4_static_stats,
+            R.id.notif_item_5_static_stats,
+        )
         val progress = intArrayOf(R.id.notif_item_1_progress, R.id.notif_item_2_progress, R.id.notif_item_3_progress, R.id.notif_item_4_progress, R.id.notif_item_5_progress)
         containers.indices.forEach { index ->
             if (index < items.size) {
                 expanded.setViewVisibility(containers[index], View.VISIBLE)
-                bindItem(expanded, items[index], titles[index], stats[index], progress[index], presentation)
+                bindItem(expanded, items[index], titles[index], stats[index], staticStats[index], progress[index], presentation)
             } else {
                 expanded.setViewVisibility(containers[index], View.GONE)
             }
@@ -425,83 +548,58 @@ object AppNotificationManager {
         item: OngoingNotificationItem,
         titleId: Int,
         statsId: Int,
+        staticStatsId: Int,
         progressId: Int,
         presentation: NotificationPresentation,
     ) {
         val percent = (item.progress * 100).toInt().coerceIn(0, 100)
         views.setTextViewText(titleId, item.title)
-        if (item.type == "overflow") {
-            views.setViewVisibility(progressId, View.GONE)
-            if (item.state == "completed") {
-                views.setViewVisibility(statsId, View.VISIBLE)
-                views.setChronometer(statsId, SystemClock.elapsedRealtime(), NotificationStrings(presentation.localeCode).completed, false)
-            } else if (presentation.showCountdown && item.targetEpochMs != null) {
-                val base = SystemClock.elapsedRealtime() +
-                    (item.targetEpochMs - System.currentTimeMillis()).coerceAtLeast(0L)
-                views.setViewVisibility(statsId, View.VISIBLE)
-                views.setChronometer(statsId, base, "%s", true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    views.setChronometerCountDown(statsId, true)
-                }
-            } else {
-                views.setViewVisibility(statsId, View.GONE)
+        val overflow = item.type == "overflow"
+        val elapsed = !overflow && item.clockMode == "elapsed" && item.anchorEpochMs != null
+        val completed = !elapsed && item.state == "completed"
+        val showPercent = !overflow && presentation.showPercent
+        val now = System.currentTimeMillis()
+        val elapsedRealtime = SystemClock.elapsedRealtime()
+        val clockBase = when {
+            !presentation.showCountdown || completed -> null
+            elapsed -> NotificationChronometer.elapsedRealtimeBase(
+                nowEpochMs = now,
+                elapsedRealtimeMs = elapsedRealtime,
+                anchorEpochMs = checkNotNull(item.anchorEpochMs),
+            )
+            item.targetEpochMs != null -> {
+                val remaining = item.targetEpochMs - now
+                elapsedRealtime + if (overflow) remaining.coerceAtLeast(0L) else remaining
             }
-            return
+            else -> null
         }
-        if (item.clockMode == "elapsed" && item.anchorEpochMs != null) {
-            if (presentation.showCountdown) {
-                val base = NotificationChronometer.elapsedRealtimeBase(
-                    nowEpochMs = System.currentTimeMillis(),
-                    elapsedRealtimeMs = SystemClock.elapsedRealtime(),
-                    anchorEpochMs = item.anchorEpochMs,
-                )
-                val format = NotificationChronometer.countdownFormat(percent, presentation.showPercent)
-                views.setViewVisibility(statsId, View.VISIBLE)
-                views.setChronometer(statsId, base, format, true)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    views.setChronometerCountDown(statsId, false)
-                }
-            } else if (presentation.showPercent) {
-                views.setViewVisibility(statsId, View.VISIBLE)
-                views.setChronometer(
-                    statsId,
-                    SystemClock.elapsedRealtime(),
-                    NotificationChronometer.percentOnlyFormat(percent),
-                    false,
-                )
-            } else {
-                views.setViewVisibility(statsId, View.GONE)
-            }
-        } else if (item.state == "completed") {
-            views.setViewVisibility(statsId, View.VISIBLE)
-            views.setChronometer(statsId, SystemClock.elapsedRealtime(), NotificationStrings(presentation.localeCode).completed, false)
-        } else if (presentation.showCountdown && item.targetEpochMs != null) {
-            val base = SystemClock.elapsedRealtime() + (item.targetEpochMs - System.currentTimeMillis())
+        val staticText = when {
+            completed -> NotificationStrings(presentation.localeCode).completed
+            clockBase == null && showPercent -> "$percent%"
+            else -> null
+        }
+        views.setViewVisibility(staticStatsId, if (staticText == null) View.GONE else View.VISIBLE)
+        if (staticText != null) views.setTextViewText(staticStatsId, staticText)
+        if (clockBase != null) {
             views.setViewVisibility(statsId, View.VISIBLE)
             views.setChronometer(
                 statsId,
-                base,
-                NotificationChronometer.countdownFormat(percent, presentation.showPercent),
+                clockBase,
+                NotificationChronometer.countdownFormat(percent, showPercent),
                 true,
             )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                views.setChronometerCountDown(statsId, true)
+                views.setChronometerCountDown(statsId, !elapsed)
             }
-        } else if (presentation.showPercent) {
-            views.setViewVisibility(statsId, View.VISIBLE)
-            views.setChronometer(
-                statsId,
-                SystemClock.elapsedRealtime(),
-                NotificationChronometer.percentOnlyFormat(percent),
-                false,
-            )
         } else {
             views.setViewVisibility(statsId, View.GONE)
+            views.setChronometer(statsId, elapsedRealtime, null, false)
         }
-        views.setViewVisibility(progressId, if (presentation.showProgress) View.VISIBLE else View.GONE)
-        if (presentation.showProgress) views.setProgressBar(progressId, 100, percent, false)
+        val showProgress = !overflow && presentation.showProgress
+        views.setViewVisibility(progressId, if (showProgress) View.VISIBLE else View.GONE)
+        if (showProgress) views.setProgressBar(progressId, 100, percent, false)
     }
 
-    private fun channelId(type: String, sound: Boolean, vibration: Boolean): String =
+    internal fun channelId(type: String, sound: Boolean, vibration: Boolean): String =
         "channel_${type}_${if (sound) "sound" else "silent"}_${if (vibration) "vibrate" else "quiet"}"
 }

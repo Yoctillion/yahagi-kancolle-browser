@@ -9,7 +9,6 @@ import 'src/widgets/app_scroll_behavior.dart';
 import 'src/settings/fleet_display_settings_section.dart';
 import 'src/settings/module_display_settings.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path/path.dart' as p;
@@ -25,6 +24,7 @@ import 'src/battle/fcd_map_store.dart';
 import 'src/battle/fcd_map_update_service.dart';
 import 'src/battle/formation_memory.dart';
 import 'src/logbook/logbook_database.dart';
+import 'src/fleet/resource_grid.dart';
 import 'src/logbook/logbook_page.dart';
 import 'src/battle/live_battle_card.dart';
 import 'src/practice/practice_opponent_controller.dart';
@@ -32,6 +32,7 @@ import 'src/practice/practice_opponent_panel.dart';
 import 'src/smart_panel/smart_panel_card.dart';
 import 'src/smart_panel/smart_panel_controller.dart';
 import 'src/audio/game_audio_controller.dart';
+import 'src/audio/game_audio_feedback.dart';
 import 'src/audio/game_audio_store.dart';
 import 'src/browser/game_browser_controller.dart';
 import 'src/browser/game_load_event.dart';
@@ -51,26 +52,34 @@ import 'src/browser/game_toolbar_display_controller.dart';
 import 'src/browser/game_screenshot_controller.dart';
 import 'src/browser/game_surface_boundary.dart';
 import 'src/browser/game_surface_viewport.dart';
+import 'src/layout/window_layout_controller.dart';
 import 'src/browser/game_workspace_visibility.dart';
 import 'src/browser/game_environment_host.dart';
 import 'src/browser/game_application_restart_port.dart';
 import 'src/browser/game_resource_cache_controller.dart';
 import 'src/browser/game_resource_manifest_builder.dart';
 import 'src/browser/game_resource_manifest_consumer.dart';
+import 'src/browser/kanxy_game_route.dart';
 import 'src/subtitles/ship_subtitle_settings.dart';
 import 'src/subtitles/ship_subtitle_catalog_controller.dart';
 import 'src/subtitles/ship_subtitle_runtime_controller.dart';
 import 'src/browser/native_game_surface_slot.dart';
+import 'src/browser/native_game_warning_dialog.dart';
+import 'src/browser/game_dialog_presentation_scope.dart';
+import 'src/browser/game_reminder_dialog.dart';
 import 'src/capture/battle_result_warning_overlay.dart';
 import 'src/capture/capture_mode_controller.dart';
 import 'src/capture/capture_mode_store.dart';
 import 'src/capture/game_capture_controller.dart';
 import 'src/notice/game_info_notice_controller.dart';
+import 'src/notice/debuff_reminder_controller.dart';
+import 'src/notice/debuff_reminder_feedback.dart';
 import 'src/capture/game_capture_port.dart';
 import 'src/diagnostics/diagnostic_controller.dart';
 import 'src/diagnostics/diagnostic_event.dart';
 import 'src/diagnostics/diagnostic_export_service.dart';
 import 'src/diagnostics/diagnostic_game_api_observer.dart';
+import 'src/diagnostics/diagnostic_kanxy_observer.dart';
 import 'src/diagnostics/diagnostic_performance_monitor.dart';
 import 'src/diagnostics/diagnostic_platform_port.dart';
 import 'src/telemetry/telemetry_controller.dart';
@@ -105,13 +114,17 @@ import 'src/localization/record_backup_strings.dart';
 import 'src/localization/game_name_catalog.dart';
 import 'src/localization/game_name_localizations.dart';
 import 'src/game_state/game_api_event_pipeline.dart';
+import 'src/game_state/game_state_reducer.dart';
 import 'src/game_state/game_state_store.dart';
+import 'src/game_state/master_ship_names.dart';
 import 'src/layout/adaptive_layout.dart';
 import 'src/layout/display_corners.dart';
 import 'src/layout/hd_workspace_geometry.dart';
 import 'src/layout/minimal_layout.dart';
 import 'src/layout/ui_scale.dart';
 import 'src/layout/module_summaries.dart';
+import 'src/layout/dashboard_tabs.dart';
+import 'src/settings/dashboard_display_mode.dart';
 import 'src/layout/game_edge_tap_guard.dart';
 import 'src/layout/panel_style.dart';
 import 'src/layout/hd_bottom_strip.dart';
@@ -131,6 +144,7 @@ import 'src/kcwiki_report/kcwiki_report_transport.dart';
 import 'src/performance/second_tick_scope.dart';
 import 'src/inventory/owned_inventory_page.dart';
 import 'src/new_ship/new_ship_reminder_controller.dart';
+import 'src/new_ship/new_ship_reminder_feedback.dart';
 import 'src/new_ship/new_ship_reminder_store.dart';
 import 'src/notification/game_notification_coordinator.dart';
 import 'src/notification/new_ship_notification.dart';
@@ -144,6 +158,10 @@ import 'src/quest/quest_completion_badge.dart';
 import 'src/quest/quest_completion_feedback.dart';
 import 'src/quest/quest_completion_drawer.dart';
 import 'src/quest/quest_progress_engine.dart';
+import 'src/quest/quest_progress_dataset.dart';
+import 'src/quest/quest_progress_dataset_store.dart';
+import 'src/quest/quest_progress_rules_controller.dart';
+import 'src/quest/quest_progress_update_service.dart';
 import 'src/quest/quest_center_page.dart';
 import 'src/quest/quest_catalog_controller.dart';
 import 'src/quest/quest_catalog_store.dart';
@@ -173,6 +191,7 @@ import 'src/settings/release_check_service.dart';
 import 'src/settings/startup_update_notice.dart';
 import 'src/settings/screen_awake_controller.dart';
 import 'src/settings/game_mouse_wheel_settings.dart';
+import 'src/settings/game_startup_check_settings.dart';
 import 'src/settings/game_frame_refresh_shortcut_settings.dart';
 import 'src/browser/game_frame_refresh_shortcut_dialog.dart';
 import 'src/browser/game_frame_refresh_shortcut_action.dart';
@@ -194,7 +213,10 @@ import 'src/notification/notification_timer_anchor_store.dart';
 import 'src/senka/senka_controller.dart';
 import 'src/senka/senka_page.dart';
 import 'src/senka/senka_store.dart';
+import 'src/sortie_experience/sortie_experience_card.dart';
+import 'src/sortie_experience/sortie_experience_controller.dart';
 import 'src/widgets/top_notice.dart';
+import 'src/widgets/lazy_indexed_stack.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -259,6 +281,30 @@ Future<void> main() async {
   final captureModeController = await CaptureModeController.load(
     SharedPreferencesCaptureModeStore(),
   );
+  const gameFrameReloadChannel = MethodChannel(
+    gameFrameReloadMethodChannelName,
+  );
+  final kanxyGameRoute = Platform.isAndroid
+      ? KanxyGameRoute(
+          reload: (generation) async {
+            final result = await gameFrameReloadChannel.invokeMethod<String>(
+              'reloadKanxyGameFrame',
+              <String, Object>{'generation': generation},
+            );
+            return decodeGameFrameReloadResult(result);
+          },
+          cancelReload: (generation) =>
+              gameFrameReloadChannel.invokeMethod<void>(
+                'cancelKanxyGameFrameReload',
+                <String, Object>{'generation': generation},
+              ),
+          awaitCaptureDispatch: () async {
+            while (gameApiEventPipeline.pendingEventCount > 0) {
+              await gameApiEventPipeline.dispatchIdle;
+            }
+          },
+        )
+      : null;
   final controller = PrototypeStatusController(
     captureEnabled: () => captureModeController.captureEnabled,
   );
@@ -283,12 +329,34 @@ Future<void> main() async {
   final questStore = SharedPreferencesQuestStore(
     accountSession: accountSession,
   );
-  final gameStateStore = GameStateStore();
+  final masterShipNames = await MasterShipNames.loadBundled();
+  final gameStateStore = GameStateStore(masterShipNames: masterShipNames);
+  final questProgressDatasetStore = QuestProgressDatasetStore(
+    const PreferencesQuestProgressDatasetStorage(),
+  );
+  final bundledQuestProgressDataset = await QuestProgressDataset.loadBundled();
+  final questProgressDataset = await questProgressDatasetStore
+      .loadBestAvailable(bundledQuestProgressDataset);
   final gameStateController = GameStateController(
+    reducer: GameStateReducer(masterShipNames: masterShipNames),
     accountSession: accountSession,
     questStore: questStore,
-    questProgress: await QuestProgressEngine.load(),
+    questProgress: QuestProgressEngine(
+      goals: questProgressDataset.goals,
+      storage: PreferencesQuestProgressStorage(),
+    ),
     gameStateStore: gameStateStore,
+  );
+  void updateFleetInformationSyncMode() {
+    gameStateController.setDeferFleetBattleDisplay(
+      battlePredictionSettingsController.fleetInformationSyncMode ==
+          FleetInformationSyncMode.settlement,
+    );
+  }
+
+  updateFleetInformationSyncMode();
+  battlePredictionSettingsController.addListener(
+    updateFleetInformationSyncMode,
   );
   await gameStateController.initialize();
   final kcwikiReportController = await KcwikiReportController.load(
@@ -324,6 +392,19 @@ Future<void> main() async {
   await improvementPlannerController.loadFavorites();
   final packageInfo = await PackageInfo.fromPlatform();
   final currentVersion = packageInfo.version;
+  final questProgressRulesController = QuestProgressRulesController(
+    dataset: questProgressDataset,
+    sourceHost: identical(questProgressDataset, bundledQuestProgressDataset)
+        ? ''
+        : 'github.com',
+    updater: QuestProgressUpdateService(
+      client: http.Client(),
+      store: questProgressDatasetStore,
+      appVersion: currentVersion,
+    ),
+    onUpdated: (dataset) =>
+        gameStateController.updateQuestProgressGoals(dataset.goals),
+  );
   FcdMapStorage fcdMapStorage;
   try {
     fcdMapStorage = await ApplicationFcdMapStorage.create();
@@ -438,6 +519,8 @@ Future<void> main() async {
     waitForGameState: () => gameStateController.idle,
     onFriendlyHpUpdated: gameStateController.applyFriendlyBattleHp,
     onDamageControlConsumed: gameStateController.applyDamageControlConsumption,
+    onFleetBattleDisplayStarted: gameStateController.beginFleetBattleDisplay,
+    onFleetBattleDisplaySettled: gameStateController.settleFleetBattleDisplay,
     damageAlertPort: const MethodChannelBattleDamageAlertPort(),
     battleStatusEffectSettings: () =>
         safetySettingsController.battleStatusEffects,
@@ -546,6 +629,18 @@ Future<void> main() async {
   final practiceOpponentController = PracticeOpponentController(
     accountSession: accountSession,
   );
+  final debuffReminderController = DebuffReminderController(
+    accountSession: accountSession,
+  );
+  final sortieExperienceController = SortieExperienceController(
+    accountSession: accountSession,
+    gameState: () => gameStateController.state,
+    gameStateChanges: gameStateController,
+    recordExperience: (scope, record) => LogbookDatabase.forAccount(
+      scope.memberId,
+    ).insertExperienceRecord(record),
+  );
+  await sortieExperienceController.initialize();
   gameApiEventPipeline = GameApiEventPipeline(
     settleGameState: () async {
       await gameStateController.idle;
@@ -553,8 +648,10 @@ Future<void> main() async {
       await gameStateController.idle;
     },
     consumers: <GameApiEventConsumer>[
+      ?kanxyGameRoute,
       accountSession,
       gameStateController,
+      sortieExperienceController,
       kcwikiReportConsumer,
       gameResourceManifestConsumer,
       senkaController,
@@ -563,6 +660,7 @@ Future<void> main() async {
       gameInfoNoticeController,
       smartPanelController,
       practiceOpponentController,
+      debuffReminderController,
     ],
     onBackgroundDecodeFallback: (path) {
       if (!kcwikiReportController.enabled) return;
@@ -575,6 +673,7 @@ Future<void> main() async {
   gameCaptureController = GameCaptureController(
     onAcceptedEvent: gameApiEventPipeline.add,
     onCaptureInterrupted: () {
+      kanxyGameRoute?.invalidateDocument();
       gameApiEventPipeline.invalidateQueuedEvents();
       battleController.invalidateCaptureContinuity();
     },
@@ -582,6 +681,8 @@ Future<void> main() async {
   final releaseChecker = GitHubReleaseChecker();
   final gameMouseWheelSettingsController =
       await GameMouseWheelSettingsController.load();
+  final gameStartupCheckSettingsController =
+      await GameStartupCheckSettingsController.load();
   final shipSubtitleSettingsController =
       await ShipSubtitleSettingsController.load();
   shipSubtitleCatalogController = await ShipSubtitleCatalogController.load(
@@ -612,6 +713,10 @@ Future<void> main() async {
     enabled: false,
   );
   const diagnosticPlatform = MethodChannelDiagnosticPlatformPort();
+  final diagnosticKanxyObserver = DiagnosticKanxyObserver(
+    diagnosticRecorder,
+    channel: diagnosticPlatform.channel,
+  );
   final diagnosticApiObserver = DiagnosticGameApiObserver(
     recorder: diagnosticRecorder,
   );
@@ -690,10 +795,12 @@ Future<void> main() async {
     ),
     performanceMonitor: diagnosticPerformanceMonitor,
     onAttachObservers: () {
+      if (Platform.isAndroid) diagnosticKanxyObserver.attach();
       gameApiEventPipeline.observer = diagnosticApiObserver;
       browserController.addListener(recordBrowserState);
     },
     onDetachObservers: () {
+      if (Platform.isAndroid) diagnosticKanxyObserver.detach();
       if (identical(gameApiEventPipeline.observer, diagnosticApiObserver)) {
         gameApiEventPipeline.observer = null;
       }
@@ -706,6 +813,7 @@ Future<void> main() async {
     telemetryDeckAppID: '685D5F38-DD7D-48CB-896D-88642F96F92D',
     appVersion: currentVersion,
     diagnosticPlatformPort: diagnosticPlatform,
+    renderingModeResolver: () => gameRenderingModeController.mode,
   );
   final telemetryController = await TelemetryController.create(
     store: telemetrySettingsStore,
@@ -733,6 +841,10 @@ Future<void> main() async {
     backupService = RecordBackupService(
       session: accountSession,
       port: const AndroidBackupDocumentPort(),
+      beforeManualSnapshot: () async {
+        await gameApiEventPipeline.dispatchIdle;
+        await sortieExperienceController.idle;
+      },
       senkaStore: senkaController.store as SenkaBackupStore,
       senkaController: senkaController,
     );
@@ -767,10 +879,13 @@ Future<void> main() async {
     gameScreenshotController: gameScreenshotController,
     gameCaptureController: gameCaptureController,
     gameApiEventPipeline: gameApiEventPipeline,
+    kanxyGameRoute: kanxyGameRoute,
     kcwikiReportController: kcwikiReportController,
     kcwikiReportConsumer: kcwikiReportConsumer,
     gameStateController: gameStateController,
+    sortieExperienceController: sortieExperienceController,
     newShipReminderController: newShipReminderController,
+    debuffReminderController: debuffReminderController,
     moraleRecoveryTimerController:
         notificationCoordinator.moraleRecoveryTimerController,
     gameResourceCacheController: gameResourceCacheController,
@@ -778,6 +893,7 @@ Future<void> main() async {
     battleController: battleController,
     fcdMapController: fcdMapController,
     questCatalogController: questCatalogController,
+    questProgressRulesController: questProgressRulesController,
     sortieMapCatalogController: sortieMapCatalogController,
     enemyCatalogController: enemyCatalogController,
     improvementPlannerController: improvementPlannerController,
@@ -789,6 +905,7 @@ Future<void> main() async {
     smartPanelController: smartPanelController,
     practiceOpponentController: practiceOpponentController,
     gameMouseWheelSettingsController: gameMouseWheelSettingsController,
+    gameStartupCheckSettingsController: gameStartupCheckSettingsController,
     shipSubtitleSettingsController: shipSubtitleSettingsController,
     shipSubtitleCatalogController: shipSubtitleCatalogController,
     shipSubtitleRuntimeController: shipSubtitleRuntimeController,
@@ -808,6 +925,7 @@ Future<void> main() async {
       unawaited(gameResourceCacheController.refresh());
       unawaited(fcdMapController.checkForUpdates());
       unawaited(questCatalogController.checkForUpdates());
+      unawaited(questProgressRulesController.checkForUpdates());
       Future<void>.delayed(const Duration(seconds: 2), () {
         if (telemetryController.enabled) {
           unawaited(telemetryController.startIfEnabled());
@@ -865,18 +983,34 @@ Future<void> main() async {
 
   if (backupStartupError != null && backupService != null) {
     runApp(
-      MaterialApp(
-        home: _BackupRecoveryGate(
-          service: backupService,
-          initialError: backupStartupError,
-          onRecovered: launchMainApp,
-        ),
+      buildBackupRecoveryApp(
+        localeCode: layoutSettingsController.localeCode,
+        service: backupService,
+        initialError: backupStartupError,
+        onRecovered: launchMainApp,
       ),
     );
   } else {
     launchMainApp();
   }
 }
+
+MaterialApp buildBackupRecoveryApp({
+  required String? localeCode,
+  required RecordBackupService service,
+  required Object initialError,
+  required VoidCallback onRecovered,
+}) => MaterialApp(
+  locale: uiLocaleFromStorageCode(localeCode),
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  localeResolutionCallback: resolveUiLocale,
+  home: _BackupRecoveryGate(
+    service: service,
+    initialError: initialError,
+    onRecovered: onRecovered,
+  ),
+);
 
 class _BackupLifecycleFlushObserver with WidgetsBindingObserver {
   _BackupLifecycleFlushObserver({
@@ -963,7 +1097,7 @@ class _BackupRecoveryGateState extends State<_BackupRecoveryGate> {
             children: [
               Text(strings.recoveryPending),
               const SizedBox(height: 12),
-              Text('$_error'),
+              Text(strings.errorMessage(_error)),
               const SizedBox(height: 12),
               Text(
                 journalCorrupt
@@ -1062,21 +1196,25 @@ class YahagiApp extends StatelessWidget {
     required this.toolbarController,
     required this.gameCaptureController,
     this.gameApiEventPipeline,
+    this.kanxyGameRoute,
     this.newShipReminderController,
+    this.debuffReminderController,
     this.kcwikiReportController,
     this.kcwikiReportConsumer,
     required this.gameStateController,
+    this.sortieExperienceController,
     this.moraleRecoveryTimerController,
     this.gameResourceCacheController,
     this.senkaController,
     required this.battleController,
     this.fcdMapController,
     this.questCatalogController,
+    this.questProgressRulesController,
     this.sortieMapCatalogController,
     this.enemyCatalogController,
     this.improvementPlannerController,
     this.gameSurface,
-    this.currentVersion = '1.0.2',
+    this.currentVersion = '—',
     this.releaseChecker,
     this.screenAwakeController,
     this.headerNoticeController,
@@ -1084,6 +1222,7 @@ class YahagiApp extends StatelessWidget {
     this.smartPanelController,
     this.practiceOpponentController,
     this.gameMouseWheelSettingsController,
+    this.gameStartupCheckSettingsController,
     this.gameFrameRefreshShortcutSettings,
     this.shipSubtitleSettingsController,
     this.shipSubtitleCatalogController,
@@ -1117,16 +1256,20 @@ class YahagiApp extends StatelessWidget {
   final GameToolbarController toolbarController;
   final GameCaptureController gameCaptureController;
   final GameApiEventPipeline? gameApiEventPipeline;
+  final KanxyGameRoute? kanxyGameRoute;
   final NewShipReminderController? newShipReminderController;
+  final DebuffReminderController? debuffReminderController;
   final KcwikiReportController? kcwikiReportController;
   final KcwikiReportConsumer? kcwikiReportConsumer;
   final GameStateController gameStateController;
+  final SortieExperienceController? sortieExperienceController;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
   final GameResourceCacheController? gameResourceCacheController;
   final SenkaController? senkaController;
   final BattleController battleController;
   final FcdMapController? fcdMapController;
   final QuestCatalogController? questCatalogController;
+  final QuestProgressRulesController? questProgressRulesController;
   final SortieMapCatalogController? sortieMapCatalogController;
   final EnemyCatalogController? enemyCatalogController;
   final ImprovementPlannerController? improvementPlannerController;
@@ -1139,6 +1282,7 @@ class YahagiApp extends StatelessWidget {
   final SmartPanelController? smartPanelController;
   final PracticeOpponentController? practiceOpponentController;
   final GameMouseWheelSettingsController? gameMouseWheelSettingsController;
+  final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
   final GameFrameRefreshShortcutSettings? gameFrameRefreshShortcutSettings;
   final ShipSubtitleSettingsController? shipSubtitleSettingsController;
   final ShipSubtitleCatalogController? shipSubtitleCatalogController;
@@ -1162,7 +1306,7 @@ class YahagiApp extends StatelessWidget {
     );
     return AnimatedBuilder(
       animation: Listenable.merge(<Listenable>[
-        layoutSettingsController,
+        layoutSettingsController.workspaceChanges,
         safetySettingsController,
         ?toolbarDisplayController,
         ?gameRenderingModeController,
@@ -1176,7 +1320,11 @@ class YahagiApp extends StatelessWidget {
             child: GameNameLocalizationScope(
               controller: shipSubtitleCatalogController,
               child: MediaQuery(
-                data: MediaQuery.of(context).copyWith(boldText: true),
+                data: MediaQuery.of(context).copyWith(
+                  boldText: true,
+                  textScaler: layoutSettingsController.uiFontSize
+                      .resolveTextScaler(MediaQuery.textScalerOf(context)),
+                ),
                 child: CameraAvoidanceViewport(
                   enabled: layoutSettingsController.cameraAvoidanceEnabled,
                   distance: layoutSettingsController.cameraAvoidanceDistance,
@@ -1193,20 +1341,8 @@ class YahagiApp extends StatelessWidget {
           ),
           scrollBehavior: const AppScrollBehavior(),
           title: 'ヤハギ',
-          locale: layoutSettingsController.localeCode != null
-              ? (layoutSettingsController.localeCode == 'zh_Hant'
-                    ? const Locale.fromSubtags(
-                        languageCode: 'zh',
-                        scriptCode: 'Hant',
-                      )
-                    : Locale(layoutSettingsController.localeCode!))
-              : null,
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
+          locale: uiLocaleFromStorageCode(layoutSettingsController.localeCode),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           localeResolutionCallback: resolveUiLocale,
           navigatorObservers: <NavigatorObserver>[routeObserver],
@@ -1216,73 +1352,84 @@ class YahagiApp extends StatelessWidget {
             fontFamilyFallback: layoutSettingsController.fontFamilyFallback,
           ),
           home: TopNoticeHost(
-            child: StartupUpdateNotice(
-              checker: releaseChecker ?? GitHubReleaseChecker(),
-              currentVersion: currentVersion,
-              enabled: releaseChecker != null,
-              child: SecondTickScope(
-                child: YahagiShell(
-                  layoutSettingsController: layoutSettingsController,
-                  networkSettingsController: networkSettingsController,
-                  gadgetBypassController: gadgetBypassController,
-                  safetySettingsController: safetySettingsController,
-                  notificationSettingsController:
-                      notificationSettingsController,
-                  battlePredictionSettingsController:
-                      battlePredictionSettingsController,
-                  gameFrameRateSettingsController:
-                      gameFrameRateSettingsController,
-                  gameRenderingModeController: gameRenderingModeController,
-                  gameConnectorController: gameConnectorController,
-                  backgroundGameRetentionController:
-                      backgroundGameRetentionController,
-                  appExitSettingsController: appExitSettingsController,
-                  displayModeController: displayModeController,
-                  controller: controller,
-                  browserController: browserController,
-                  captureModeController: captureModeController,
-                  audioController: audioController,
-                  toolbarController: toolbarController,
-                  gameCaptureController: gameCaptureController,
-                  kcwikiReportController: kcwikiReportController,
-                  kcwikiReportConsumer: kcwikiReportConsumer,
-                  gameStateController: gameStateController,
-                  newShipReminderController: newShipReminderController,
-                  moraleRecoveryTimerController: moraleRecoveryTimerController,
-                  gameResourceCacheController: gameResourceCacheController,
-                  senkaController: senkaController,
-                  battleController: battleController,
-                  fcdMapController: fcdMapController,
-                  questCatalogController: questCatalogController,
-                  sortieMapCatalogController: sortieMapCatalogController,
-                  enemyCatalogController: enemyCatalogController,
-                  improvementPlannerController: improvementPlannerController,
-                  currentVersion: currentVersion,
-                  releaseChecker: releaseChecker,
-                  screenAwakeController: screenAwakeController,
-                  gameMouseWheelSettingsController:
-                      gameMouseWheelSettingsController,
-                  gameFrameRefreshShortcutSettings:
-                      gameFrameRefreshShortcutSettings,
-                  shipSubtitleSettingsController:
-                      shipSubtitleSettingsController,
-                  shipSubtitleCatalogController: shipSubtitleCatalogController,
-                  shipSubtitleRuntimeController: shipSubtitleRuntimeController,
-                  toolbarDisplayController: toolbarDisplayController,
-                  gameScreenshotController: gameScreenshotController,
-                  headerNoticeController: headerNoticeController,
-                  gameInfoNoticeController: gameInfoNoticeController,
-                  smartPanelController: smartPanelController,
-                  practiceOpponentController: practiceOpponentController,
-                  showDeveloperDiagnostics: showDeveloperDiagnostics,
-                  diagnosticController: diagnosticController,
-                  telemetryController: telemetryController,
-                  gameSurface: Builder(
-                    builder: (context) => GameWorkspaceActive(
-                      active:
-                          GameWorkspaceActive.of(context) &&
-                          backupMaintenanceOverlay?.value == null,
-                      child: _buildGameSurface(),
+            child: _withDebuffReminders(
+              StartupUpdateNotice(
+                checker: releaseChecker ?? GitHubReleaseChecker(),
+                currentVersion: currentVersion,
+                enabled: releaseChecker != null,
+                child: SecondTickScope(
+                  child: YahagiShell(
+                    layoutSettingsController: layoutSettingsController,
+                    networkSettingsController: networkSettingsController,
+                    gadgetBypassController: gadgetBypassController,
+                    safetySettingsController: safetySettingsController,
+                    notificationSettingsController:
+                        notificationSettingsController,
+                    battlePredictionSettingsController:
+                        battlePredictionSettingsController,
+                    gameFrameRateSettingsController:
+                        gameFrameRateSettingsController,
+                    gameRenderingModeController: gameRenderingModeController,
+                    gameConnectorController: gameConnectorController,
+                    backgroundGameRetentionController:
+                        backgroundGameRetentionController,
+                    appExitSettingsController: appExitSettingsController,
+                    displayModeController: displayModeController,
+                    controller: controller,
+                    browserController: browserController,
+                    captureModeController: captureModeController,
+                    audioController: audioController,
+                    toolbarController: toolbarController,
+                    gameCaptureController: gameCaptureController,
+                    kanxyGameRoute: kanxyGameRoute,
+                    gameSurfaceCovered: backupMaintenanceOverlay?.value != null,
+                    kcwikiReportController: kcwikiReportController,
+                    kcwikiReportConsumer: kcwikiReportConsumer,
+                    gameStateController: gameStateController,
+                    sortieExperienceController: sortieExperienceController,
+                    newShipReminderController: newShipReminderController,
+                    moraleRecoveryTimerController:
+                        moraleRecoveryTimerController,
+                    gameResourceCacheController: gameResourceCacheController,
+                    senkaController: senkaController,
+                    battleController: battleController,
+                    fcdMapController: fcdMapController,
+                    questCatalogController: questCatalogController,
+                    questProgressRulesController: questProgressRulesController,
+                    sortieMapCatalogController: sortieMapCatalogController,
+                    enemyCatalogController: enemyCatalogController,
+                    improvementPlannerController: improvementPlannerController,
+                    currentVersion: currentVersion,
+                    releaseChecker: releaseChecker,
+                    screenAwakeController: screenAwakeController,
+                    gameMouseWheelSettingsController:
+                        gameMouseWheelSettingsController,
+                    gameStartupCheckSettingsController:
+                        gameStartupCheckSettingsController,
+                    gameFrameRefreshShortcutSettings:
+                        gameFrameRefreshShortcutSettings,
+                    shipSubtitleSettingsController:
+                        shipSubtitleSettingsController,
+                    shipSubtitleCatalogController:
+                        shipSubtitleCatalogController,
+                    shipSubtitleRuntimeController:
+                        shipSubtitleRuntimeController,
+                    toolbarDisplayController: toolbarDisplayController,
+                    gameScreenshotController: gameScreenshotController,
+                    headerNoticeController: headerNoticeController,
+                    gameInfoNoticeController: gameInfoNoticeController,
+                    smartPanelController: smartPanelController,
+                    practiceOpponentController: practiceOpponentController,
+                    showDeveloperDiagnostics: showDeveloperDiagnostics,
+                    diagnosticController: diagnosticController,
+                    telemetryController: telemetryController,
+                    gameSurface: Builder(
+                      builder: (context) => GameWorkspaceActive(
+                        active:
+                            GameWorkspaceActive.of(context) &&
+                            backupMaintenanceOverlay?.value == null,
+                        child: _buildGameSurface(),
+                      ),
                     ),
                   ),
                 ),
@@ -1294,52 +1441,94 @@ class YahagiApp extends StatelessWidget {
     );
   }
 
-  Widget _buildGameSurface() {
-    Widget withBattleWarning(Widget child) => BattleResultWarningOverlay(
-      accountSession: gameStateController.accountSession,
-      gameCaptureController: gameCaptureController,
-      loadSafetyState: () async {
-        await gameApiEventPipeline?.dispatchIdle;
-        await battleController.idle;
-        await gameStateController.idle;
-        return gameStateController.state;
-      },
-      safetyEventAccepted: (event, state) {
-        if (gameApiEventPipeline?.wasEventAccepted(event) != true) return false;
-        if (!isPostBattleSafetyEvent(event)) return true;
-        final battle = battleController.current;
-        final combat = state.combatState;
-        return battle != null &&
-            battleController.lastError == null &&
-            battle.displayStage == BattleDisplayStage.result &&
-            !battle.context.practice &&
-            combat.isActive &&
-            battle.context.deckId == combat.sortieFleetId &&
-            battle.context.mapAreaId == combat.mapArea &&
-            battle.context.mapInfoNo == combat.mapInfo &&
-            battle.context.node == combat.currentNode;
-      },
-      safetySettingsController: safetySettingsController,
-      damageControlStateTrusted: () =>
-          battleController.isDamageControlStateTrusted,
-      warningSession: battleController.warningSession,
-      damageControlNoticeEnabled: () =>
-          layoutSettingsController.topNoticeEnabled,
-      onReloadGame: () async {
-        if (!browserController.hasAttachedPort) {
-          throw StateError('Game browser unavailable');
-        }
-        await browserController.reload();
-      },
-      onReloadGameFrame: () async {
-        final result = await browserController.reloadGameFrame();
-        if (result != GameFrameReloadResult.reloaded) {
-          throw StateError('Game frame refresh unavailable');
-        }
-      },
-      damageAlertPort: const MethodChannelBattleDamageAlertPort(),
+  Widget _withDebuffReminders(Widget child) {
+    Widget scoped(Widget child) => GameDialogPresentationScope(
+      nativeActivity:
+          gameRenderingModeController?.mode.usesActivityWebView == true,
+      presentationEnabled: !(gameRenderingModeController?.isBusy ?? false),
+      customFontPath:
+          layoutSettingsController.customFontController?.selectedFont?.path,
       child: child,
     );
+    final reminder = debuffReminderController;
+    final settings = notificationSettingsController;
+    final notices = headerNoticeController;
+    if (reminder == null || settings == null || notices == null) {
+      return scoped(child);
+    }
+    return scoped(
+      DebuffReminderFeedback(
+        controller: reminder,
+        nativeWarningDialogPort:
+            gameRenderingModeController?.mode.usesActivityWebView == true &&
+                !(gameRenderingModeController?.isBusy ?? false)
+            ? const MethodChannelNativeGameWarningDialogPort.forReminder(
+                'debuff',
+              )
+            : null,
+        presentationEnabled: !(gameRenderingModeController?.isBusy ?? false),
+        settingsController: settings,
+        headerNoticeController: notices,
+        topNoticeDuration: () => Duration(
+          seconds: layoutSettingsController.topNoticeDurationSeconds,
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _buildGameSurface() {
+    Widget withBattleWarning(Widget child, {GameRenderingMode? mode}) =>
+        BattleResultWarningOverlay(
+          nativeWarningDialogPort: mode?.usesActivityWebView == true
+              ? const MethodChannelNativeGameWarningDialogPort()
+              : null,
+          accountSession: gameStateController.accountSession,
+          gameCaptureController: gameCaptureController,
+          loadSafetyState: () async {
+            await gameApiEventPipeline?.dispatchIdle;
+            await battleController.idle;
+            await gameStateController.idle;
+            return gameStateController.state;
+          },
+          safetyEventAccepted: (event, state) {
+            if (gameApiEventPipeline?.wasEventAccepted(event) != true) {
+              return false;
+            }
+            if (!isPostBattleSafetyEvent(event)) return true;
+            final battle = battleController.current;
+            final combat = state.combatState;
+            return battle != null &&
+                battleController.lastError == null &&
+                battle.displayStage == BattleDisplayStage.result &&
+                !battle.context.practice &&
+                combat.isActive &&
+                battle.context.deckId == combat.sortieFleetId &&
+                battle.context.mapAreaId == combat.mapArea &&
+                battle.context.mapInfoNo == combat.mapInfo &&
+                battle.context.node == combat.currentNode;
+          },
+          safetySettingsController: safetySettingsController,
+          damageControlStateTrusted: () =>
+              battleController.isDamageControlStateTrusted,
+          warningSession: battleController.warningSession,
+          damageControlNoticeEnabled: () =>
+              layoutSettingsController.topNoticeEnabled,
+          onReloadGame: () async {
+            if (!browserController.hasAttachedPort) {
+              throw StateError('Game browser unavailable');
+            }
+            await browserController.reload();
+          },
+          onReloadGameFrame: () async {
+            final result = await browserController.reloadGameFrame();
+            if (result != GameFrameReloadResult.reloaded) {
+              throw StateError('Game frame refresh unavailable');
+            }
+          },
+          damageAlertPort: const MethodChannelBattleDamageAlertPort(),
+          child: child,
+        );
 
     if (gameSurface case final injected?) {
       return withBattleWarning(injected);
@@ -1365,7 +1554,7 @@ class YahagiApp extends StatelessWidget {
         buildNativeActivityGameSurface: _buildNativeActivityGameSurface,
         buildGameWebView: (key, mode) =>
             _buildGameWebView(key, renderingMode: mode),
-        withBattleWarning: withBattleWarning,
+        withBattleWarning: (child) => withBattleWarning(child, mode: mode),
       ),
     );
   }
@@ -1395,6 +1584,7 @@ class YahagiApp extends StatelessWidget {
     audioController: audioController,
     gameCaptureController: gameCaptureController,
     frameRateSettingsController: gameFrameRateSettingsController,
+    gameStartupCheckSettingsController: gameStartupCheckSettingsController,
   );
 
   Widget _buildGameWebView(Key key, {GameRenderingMode? renderingMode}) =>
@@ -1411,6 +1601,7 @@ class YahagiApp extends StatelessWidget {
         gameCaptureController: gameCaptureController,
         frameRateSettingsController: gameFrameRateSettingsController,
         mouseWheelSettingsController: gameMouseWheelSettingsController,
+        gameStartupCheckSettingsController: gameStartupCheckSettingsController,
         renderingMode:
             renderingMode ??
             gameRenderingModeController?.mode ??
@@ -1421,6 +1612,9 @@ class YahagiApp extends StatelessWidget {
     GameLoadEvent event,
     GameRenderingMode? requestedMode,
   ) {
+    if (event.phase == GameLoadPhase.navigationStarted) {
+      kanxyGameRoute?.invalidateDocument();
+    }
     final diagnostics = diagnosticController;
     if (diagnostics == null || !diagnostics.recorder.enabled) return;
     final mode =
@@ -1485,9 +1679,12 @@ class YahagiShell extends StatefulWidget {
     required this.toolbarController,
     required this.gameSurface,
     required this.gameCaptureController,
+    this.kanxyGameRoute,
+    this.gameSurfaceCovered = false,
     this.kcwikiReportController,
     this.kcwikiReportConsumer,
     required this.gameStateController,
+    this.sortieExperienceController,
     this.newShipReminderController,
     this.moraleRecoveryTimerController,
     this.gameResourceCacheController,
@@ -1497,6 +1694,7 @@ class YahagiShell extends StatefulWidget {
     this.releaseChecker,
     this.screenAwakeController,
     this.gameMouseWheelSettingsController,
+    this.gameStartupCheckSettingsController,
     this.gameFrameRefreshShortcutSettings,
     this.shipSubtitleSettingsController,
     this.shipSubtitleCatalogController,
@@ -1509,6 +1707,7 @@ class YahagiShell extends StatefulWidget {
     this.practiceOpponentController,
     this.fcdMapController,
     this.questCatalogController,
+    this.questProgressRulesController,
     this.sortieMapCatalogController,
     this.enemyCatalogController,
     this.improvementPlannerController,
@@ -1537,9 +1736,12 @@ class YahagiShell extends StatefulWidget {
   final GameToolbarController toolbarController;
   final Widget gameSurface;
   final GameCaptureController gameCaptureController;
+  final KanxyGameRoute? kanxyGameRoute;
+  final bool gameSurfaceCovered;
   final KcwikiReportController? kcwikiReportController;
   final KcwikiReportConsumer? kcwikiReportConsumer;
   final GameStateController gameStateController;
+  final SortieExperienceController? sortieExperienceController;
   final NewShipReminderController? newShipReminderController;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
   final GameResourceCacheController? gameResourceCacheController;
@@ -1547,6 +1749,7 @@ class YahagiShell extends StatefulWidget {
   final BattleController battleController;
   final FcdMapController? fcdMapController;
   final QuestCatalogController? questCatalogController;
+  final QuestProgressRulesController? questProgressRulesController;
   final SortieMapCatalogController? sortieMapCatalogController;
   final EnemyCatalogController? enemyCatalogController;
   final ImprovementPlannerController? improvementPlannerController;
@@ -1554,6 +1757,7 @@ class YahagiShell extends StatefulWidget {
   final ReleaseChecker? releaseChecker;
   final ScreenAwakeController? screenAwakeController;
   final GameMouseWheelSettingsController? gameMouseWheelSettingsController;
+  final GameStartupCheckSettingsController? gameStartupCheckSettingsController;
   final GameFrameRefreshShortcutSettings? gameFrameRefreshShortcutSettings;
   final ShipSubtitleSettingsController? shipSubtitleSettingsController;
   final ShipSubtitleCatalogController? shipSubtitleCatalogController;
@@ -1574,25 +1778,36 @@ class YahagiShell extends StatefulWidget {
 
 class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   bool _hdEditing = false;
+  final _settingsInformationPanelKey = GlobalKey<_InformationPanelState>();
   static const _gameFrameReloadChannel = MethodChannel(
     gameFrameReloadMethodChannelName,
   );
   final WindowMetricsRecoveryScheduler _windowMetricsRecoveryScheduler =
       WindowMetricsRecoveryScheduler();
+  final WindowLayoutController _windowLayoutController =
+      WindowLayoutController.acquire();
+  int _windowMetricsRecoveryGeneration = 0;
+  bool _windowFitRequested = false;
   WindowMetricsChangeTracker? _windowMetricsChangeTracker;
+  EdgeInsets? _stableFallbackViewPadding;
+  EdgeInsets? _stableNativeViewPadding;
+  bool _fallbackPaddingGeometryPending = false;
+  bool _gameRouteIsCurrent = false;
   int _workspaceIndex = 0;
   bool _gameFullscreen = false;
-  bool _layoutFitScheduled = false;
   Size? _normalWorkspaceSize;
   bool _gameWorkspaceSizeFrozen = false;
   int? _expeditionCheckFleetId;
   int? _fleetCenterInitialFleetId;
+  int? _fleetCenterInitialShipId;
+  int _fleetOpenRequest = 0;
   int? _repairCenterInitialFleetId;
   int? _questCenterInitialQuestId;
+  int _questOpenRequest = 0;
+  int _sortieListRequest = 0;
+  final _workspaceScrollBuckets = <int, PageStorageBucket>{};
   bool _inventoryShowShips = true;
   bool _inventoryShowOwned = true;
-  bool _newShipDialogScheduled = false;
-  DialogRoute<void>? _newShipDialogRoute;
   int _logbookTabIndex = 0;
   int _settingsTabIndex = 0;
   RepairCenterMode _repairCenterMode = RepairCenterMode.dock;
@@ -1610,15 +1825,29 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   final GameModsController _gameModsController = GameModsController();
   final DevelopmentRepository _developmentRepository = DevelopmentRepository();
   BackgroundGameRetentionCoordinator? _backgroundGameRetentionCoordinator;
+  GameReminderDialogPresentation? _headerResourceSettingsPresentation;
+  bool? _headerResourceSettingsNative;
+
+  AccountSession get _workspaceAccount =>
+      widget.gameStateController.accountSession ?? AccountSession.shared;
+  late AccountScope _workspaceAccountScope = _workspaceAccount.current;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _workspaceAccountScope = _workspaceAccount.current;
+    _workspaceAccount.addListener(_resetAccountWorkspaceState);
+    _windowLayoutController.addListener(_onWindowLayoutChanged);
+    unawaited(_windowLayoutController.initialize());
     unawaited(_gameModsController.initialize());
     widget.displayModeController.addListener(_onDisplayModeChanged);
-    widget.layoutSettingsController.addListener(_onLayoutSettingsChanged);
-    widget.newShipReminderController?.addListener(_handleNewShipAlert);
+    widget.layoutSettingsController.workspaceChanges.addListener(
+      _onLayoutSettingsChanged,
+    );
+    widget.gameRenderingModeController?.addListener(_onHeaderDialogModeChanged);
+    widget.browserController.addListener(_syncKanxyRouteReadiness);
+    widget.captureModeController.addListener(_syncKanxyRouteReadiness);
     _gameFrameReloadChannel.setMethodCallHandler(
       _handleNativeGameFrameReloadMessage,
     );
@@ -1644,10 +1873,20 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _workspaceAccount.removeListener(_resetAccountWorkspaceState);
+    _headerResourceSettingsPresentation?.cancel();
+    widget.gameRenderingModeController?.removeListener(
+      _onHeaderDialogModeChanged,
+    );
+    widget.browserController.removeListener(_syncKanxyRouteReadiness);
+    widget.captureModeController.removeListener(_syncKanxyRouteReadiness);
+    widget.kanxyGameRoute?.setReady(false);
+    widget.kanxyGameRoute?.invalidateDocument();
     _gameFrameReloadChannel.setMethodCallHandler(null);
     widget.displayModeController.removeListener(_onDisplayModeChanged);
-    widget.layoutSettingsController.removeListener(_onLayoutSettingsChanged);
-    widget.newShipReminderController?.removeListener(_handleNewShipAlert);
+    widget.layoutSettingsController.workspaceChanges.removeListener(
+      _onLayoutSettingsChanged,
+    );
     widget.kcwikiReportConsumer?.dispose();
     widget.gameInfoNoticeController?.dispose();
     widget.smartPanelController?.dispose();
@@ -1655,14 +1894,76 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     _questFilters.dispose();
     _gameModsController.dispose();
     _windowMetricsRecoveryScheduler.dispose();
+    _windowLayoutController.removeListener(_onWindowLayoutChanged);
+    WindowLayoutController.release(_windowLayoutController);
     _backgroundGameRetentionCoordinator?.dispose();
     widget.telemetryController?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  @override
+  void didUpdateWidget(covariant YahagiShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldAccount =
+        oldWidget.gameStateController.accountSession ?? AccountSession.shared;
+    if (!identical(oldAccount, _workspaceAccount)) {
+      oldAccount.removeListener(_resetAccountWorkspaceState);
+      _workspaceAccount.addListener(_resetAccountWorkspaceState);
+      _resetAccountWorkspaceState();
+    }
+    if (oldWidget.browserController != widget.browserController) {
+      oldWidget.browserController.removeListener(_syncKanxyRouteReadiness);
+      widget.browserController.addListener(_syncKanxyRouteReadiness);
+    }
+    if (oldWidget.captureModeController != widget.captureModeController) {
+      oldWidget.captureModeController.removeListener(_syncKanxyRouteReadiness);
+      widget.captureModeController.addListener(_syncKanxyRouteReadiness);
+    }
+    if (oldWidget.kanxyGameRoute != widget.kanxyGameRoute) {
+      oldWidget.kanxyGameRoute?.setReady(false);
+    }
+    if (oldWidget.layoutSettingsController != widget.layoutSettingsController) {
+      _headerResourceSettingsPresentation?.cancel();
+      oldWidget.layoutSettingsController.workspaceChanges.removeListener(
+        _onLayoutSettingsChanged,
+      );
+      widget.layoutSettingsController.workspaceChanges.addListener(
+        _onLayoutSettingsChanged,
+      );
+    }
+    if (oldWidget.gameRenderingModeController !=
+        widget.gameRenderingModeController) {
+      oldWidget.gameRenderingModeController?.removeListener(
+        _onHeaderDialogModeChanged,
+      );
+      widget.gameRenderingModeController?.addListener(
+        _onHeaderDialogModeChanged,
+      );
+      _headerResourceSettingsPresentation?.cancel();
+    }
+    _syncKanxyRouteReadiness();
+  }
+
+  void _onHeaderDialogModeChanged() {
+    final mode = widget.gameRenderingModeController;
+    if (mode?.isBusy == true ||
+        (_headerResourceSettingsNative != null &&
+            _headerResourceSettingsNative !=
+                (mode?.mode.usesActivityWebView == true))) {
+      _headerResourceSettingsPresentation?.cancel();
+    }
+    _syncKanxyRouteReadiness();
+  }
+
   Future<void> _handleNativeGameFrameReloadMessage(MethodCall call) async {
-    if (call.method != 'shortcutResult' || !mounted) return;
+    if (!mounted) return;
+    if (call.method == 'kanxyRouteChanged') {
+      _syncKanxyRouteReadiness();
+      widget.kanxyGameRoute?.routeChanged(call.arguments);
+      return;
+    }
+    if (call.method != 'shortcutResult') return;
     GameFrameReloadResult result;
     try {
       result = decodeGameFrameReloadResult(call.arguments as String?);
@@ -1679,75 +1980,47 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     }
   }
 
-  void _handleNewShipAlert() {
-    final controller = widget.newShipReminderController;
-    final alert = controller?.currentAlert;
-    if (!mounted) return;
-    if (alert == null) {
-      final route = _newShipDialogRoute;
-      if (route != null && route.isActive) {
-        route.navigator?.removeRoute(route);
-      }
-      return;
-    }
-    if (_newShipDialogScheduled) return;
-    _newShipDialogScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      if (!identical(controller?.currentAlert, alert)) {
-        _newShipDialogScheduled = false;
-        _handleNewShipAlert();
-        return;
-      }
-      final state = widget.gameStateController.state;
-      final l10n = AppLocalizations.of(context)!;
-      final route = DialogRoute<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          key: const Key('new-ship-alert-dialog'),
-          title: Text(l10n.newShipAlertTitle),
-          content: Text(
-            l10n.newShipAlertBody(
-              alert.masterIds
-                  .map(
-                    (id) => gameNames(context).shipName(
-                      state.masterShips[id]?.name ??
-                          l10n.newShipFallbackName(id),
-                      shipId: id,
-                    ),
-                  )
-                  .join('、'),
-            ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(l10n.acknowledge),
-            ),
-          ],
-        ),
-      );
-      _newShipDialogRoute = route;
-      await Navigator.of(context, rootNavigator: true).push<void>(route);
-      _newShipDialogRoute = null;
-      if (!mounted) return;
-      controller?.acknowledge(alert.key);
-      _newShipDialogScheduled = false;
-      _handleNewShipAlert();
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (widget.kanxyGameRoute != null) {
+      _gameRouteIsCurrent = ModalRoute.isCurrentOf(context) == true;
+      _syncKanxyRouteReadiness();
+    }
+    final view = View.of(context);
     _windowMetricsChangeTracker ??= WindowMetricsChangeTracker(
-      WindowMetricsSnapshot.fromView(View.of(context)),
+      WindowMetricsSnapshot.fromView(view),
     );
+    _stableFallbackViewPadding ??= EdgeInsets.fromViewPadding(
+      view.viewPadding,
+      view.devicePixelRatio,
+    );
+    _stableNativeViewPadding =
+        _readStableNativeViewPadding() ?? _stableNativeViewPadding;
+  }
+
+  EdgeInsets? _readStableNativeViewPadding() {
+    final view = View.of(context);
+    return _windowLayoutController.stableViewPadding(
+      physicalViewSize: view.physicalSize,
+      devicePixelRatio: view.devicePixelRatio,
+    );
+  }
+
+  EdgeInsets _gameViewPadding() {
+    final padding =
+        _stableNativeViewPadding ??
+        _stableFallbackViewPadding ??
+        EdgeInsets.zero;
+    return CameraAvoidanceScope.maybeOf(context)?.localViewPadding(padding) ??
+        padding;
   }
 
   void _onLayoutSettingsChanged() {
     if (!mounted) return;
+    if (widget.layoutSettingsController.uiLocked) {
+      _headerResourceSettingsPresentation?.cancel();
+    }
     // The route may keep the shell's parent unchanged. Rebuild the workspace
     // explicitly so manual panel ratios apply without navigating or resizing.
     setState(() {
@@ -1756,14 +2029,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
         _hdEditing = false;
       }
     });
-    if (_layoutFitScheduled) return;
-    _layoutFitScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _layoutFitScheduled = false;
-      if (mounted) {
-        widget.browserController.fitGameScreen().catchError((Object _) {});
-      }
-    });
+    _fitGameScreenAfterFrame();
   }
 
   @override
@@ -1781,15 +2047,20 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     if (tracker != null) {
       final change = tracker.update(current);
       if (change == WindowMetricsChange.imeOnly) {
+        if (!tracker.isImeVisible) _fallbackPaddingGeometryPending = false;
+        _windowFitRequested = false;
+        _windowMetricsRecoveryGeneration++;
         _windowMetricsRecoveryScheduler.cancel();
         return;
       }
       if (change == WindowMetricsChange.unchanged) {
         return;
       }
+      if (change == WindowMetricsChange.insetsOnly) return;
     } else {
       _windowMetricsChangeTracker = WindowMetricsChangeTracker(current);
     }
+    _fallbackPaddingGeometryPending = true;
     _applyOrientationPolicy();
     _scheduleWindowMetricsRecovery();
   }
@@ -1799,21 +2070,89 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     widget.audioController.handleLifecycleState(state);
     widget.screenAwakeController?.handleLifecycleState(state);
     _backgroundGameRetentionCoordinator?.handleLifecycleState(state);
+    _syncKanxyRouteReadiness();
+  }
+
+  void _syncKanxyRouteReadiness() {
+    final route = widget.kanxyGameRoute;
+    if (route == null) return;
+    final captureEnabled = widget.captureModeController.captureEnabled;
+    if (!captureEnabled) route.invalidateDocument();
+    final browser = widget.browserController;
+    route.setReady(
+      mounted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          _gameRouteIsCurrent &&
+          _workspaceIndex == 0 &&
+          !widget.gameSurfaceCovered &&
+          captureEnabled &&
+          browser.mode == GameBrowserMode.realWeb &&
+          browser.loadState == GamePageLoadState.ready &&
+          browser.hasAttachedPort &&
+          widget.gameRenderingModeController?.isBusy != true,
+    );
   }
 
   void _scheduleWindowMetricsRecovery() {
+    _windowFitRequested = true;
+    final generation = ++_windowMetricsRecoveryGeneration;
     _windowMetricsRecoveryScheduler.schedule(() {
       if (!mounted) return;
       final tracker = _windowMetricsChangeTracker;
       if (tracker?.isImeVisible ?? false) return;
+      if (!_windowLayoutController.canSynchronize(
+        View.of(context).physicalSize,
+        requireMatchingPhysicalSize: _gameFullscreen,
+      )) {
+        return;
+      }
+      if (_fallbackPaddingGeometryPending) {
+        final view = View.of(context);
+        _stableFallbackViewPadding = EdgeInsets.fromViewPadding(
+          view.viewPadding,
+          view.devicePixelRatio,
+        );
+        _fallbackPaddingGeometryPending = false;
+      }
+      _stableNativeViewPadding =
+          _readStableNativeViewPadding() ?? _stableNativeViewPadding;
       setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || generation != _windowMetricsRecoveryGeneration) return;
         if (tracker?.isImeVisible ?? false) return;
+        if (!_windowLayoutController.canSynchronize(
+          View.of(context).physicalSize,
+          requireMatchingPhysicalSize: _gameFullscreen,
+        )) {
+          return;
+        }
         tracker?.markCurrentGeometryStable();
+        _windowFitRequested = false;
         widget.browserController.fitGameScreen().catchError((Object _) {});
       });
     });
+  }
+
+  void _onWindowLayoutChanged() {
+    if (!mounted) return;
+    if (!_windowLayoutController.canSynchronize(
+      View.of(context).physicalSize,
+      requireMatchingPhysicalSize: _gameFullscreen,
+    )) {
+      _windowMetricsRecoveryGeneration++;
+      _windowMetricsRecoveryScheduler.cancel();
+      return;
+    }
+    final nativePadding = _readStableNativeViewPadding();
+    final paddingChanged =
+        nativePadding != null && nativePadding != _stableNativeViewPadding;
+    if (nativePadding != null) _stableNativeViewPadding = nativePadding;
+    if (_gameFullscreen || paddingChanged) {
+      setState(() {});
+    }
+    if (_gameFullscreen || _windowFitRequested || paddingChanged) {
+      _scheduleWindowMetricsRecovery();
+    }
   }
 
   void _onDisplayModeChanged() {
@@ -1825,10 +2164,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
   }
 
   void _fitGameScreenAfterFrame() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      widget.browserController.fitGameScreen().catchError((Object _) {});
-    });
+    _scheduleWindowMetricsRecovery();
   }
 
   void _applyOrientationPolicy() {
@@ -1844,7 +2180,153 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       if (_gameFullscreen) _setGameFullscreen(false);
     }
     if (_workspaceIndex != index) {
-      setState(() => _workspaceIndex = index);
+      FocusManager.instance.primaryFocus?.unfocus();
+      setState(() {
+        _workspaceIndex = index;
+      });
+      _syncKanxyRouteReadiness();
+    }
+  }
+
+  void _resetAccountWorkspaceState() {
+    final scope = _workspaceAccount.current;
+    if (identical(scope, _workspaceAccountScope)) return;
+    setState(() {
+      _workspaceAccountScope = scope;
+      _workspaceScrollBuckets.removeWhere(
+        (index, _) => _isAccountWorkspace(index),
+      );
+      _fleetCenterInitialFleetId = null;
+      _fleetCenterInitialShipId = null;
+      _expeditionCheckFleetId = null;
+      _repairCenterInitialFleetId = null;
+      _questCenterInitialQuestId = null;
+    });
+    _questFilters.clear();
+  }
+
+  bool _isAccountWorkspace(int index) =>
+      (index >= 1 && index <= 7) || index == 9;
+
+  Widget _workspacePane(int index, double scale, Widget page) => PageStorage(
+    // The logbook already keys its tabs by account and keeps its tab controller.
+    key: _isAccountWorkspace(index) && index != 6
+        ? ObjectKey(_workspaceAccountScope)
+        : null,
+    bucket: _workspaceScrollBuckets.putIfAbsent(index, PageStorageBucket.new),
+    child: PrimaryScrollController.none(
+      child: UiScale(scale: scale, child: page),
+    ),
+  );
+
+  void _openFleet(int fleetId, {int? shipId}) {
+    setState(() {
+      _fleetCenterInitialFleetId = fleetId;
+      _fleetCenterInitialShipId = shipId;
+      _fleetOpenRequest++;
+    });
+    _selectWorkspace(1);
+  }
+
+  void _openDashboardLayoutSettings() {
+    if (widget.layoutSettingsController.uiLocked) return;
+    _selectWorkspace(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !widget.layoutSettingsController.uiLocked) {
+        _settingsInformationPanelKey.currentState?.beginEditing();
+      }
+    });
+  }
+
+  Future<void> _openHeaderResourceSettings() async {
+    if (widget.layoutSettingsController.uiLocked ||
+        widget.gameRenderingModeController?.isBusy == true ||
+        _headerResourceSettingsPresentation?.isActive == true) {
+      return;
+    }
+    final l10n = AppLocalizations.of(context)!;
+    final native =
+        widget.gameRenderingModeController?.mode.usesActivityWebView == true;
+    _headerResourceSettingsNative = native;
+    final presentation = native
+        ? showHeaderResourceChecklist(
+            context: context,
+            controller: widget.layoutSettingsController,
+            stateProvider: () => widget.gameStateController.state,
+            senkaProvider: () =>
+                widget.senkaController?.state.playerRankingRow.senka,
+            rankProvider: () =>
+                widget.senkaController?.state.playerRankingRow.rank,
+            anchorageRepairStartedAtProvider: () =>
+                widget.gameStateController.anchorageRepairStartedAt,
+            nosakiSparkleStartedAtProvider: () =>
+                widget.gameStateController.nosakiSparkleStartedAt,
+            valueChanges: Listenable.merge([
+              widget.gameStateController,
+              ?widget.senkaController,
+            ]),
+            nativeActivity: true,
+            presentationEnabled: true,
+          )
+        : showGameReminderDialog(
+            context: context,
+            kind: 'headerEditor',
+            title: l10n.selectHeaderVisibleItems,
+            message: '',
+            protectInputOnDismiss: false,
+            builder: (dialogContext, acknowledge) => Dialog(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              l10n.selectHeaderVisibleItems,
+                              style: Theme.of(
+                                dialogContext,
+                              ).textTheme.headlineSmall,
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('settings-header-editor-close'),
+                            tooltip: MaterialLocalizations.of(
+                              dialogContext,
+                            ).closeButtonTooltip,
+                            onPressed: acknowledge,
+                            color: Theme.of(dialogContext).colorScheme.primary,
+                            icon: const Icon(Icons.close),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      CompactResourceBar(
+                        state: widget.gameStateController.state,
+                        settingsController: widget.layoutSettingsController,
+                        initiallyEditing: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+    if (presentation == null) {
+      _headerResourceSettingsNative = null;
+      return;
+    }
+    _headerResourceSettingsPresentation = presentation;
+    try {
+      await presentation.completed;
+    } finally {
+      if (identical(_headerResourceSettingsPresentation, presentation)) {
+        _headerResourceSettingsPresentation = null;
+        _headerResourceSettingsNative = null;
+      }
     }
   }
 
@@ -1909,7 +2391,20 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
         isMuted: widget.audioController.isMuted,
         audioEnabled: widget.audioController.canToggle,
         onToggleMuted: () async {
-          await widget.audioController.toggleMuted();
+          final audio = widget.audioController;
+          await audio.toggleMuted();
+          if (!mounted ||
+              !context.mounted ||
+              !identical(audio, widget.audioController)) {
+            return;
+          }
+          if (audio.errorMessage case final error?) {
+            TopNotice.show(
+              context,
+              message: gameAudioErrorText(context, error),
+              tone: TopNoticeTone.error,
+            );
+          }
         },
         onFitScreen: () async {
           try {
@@ -1963,6 +2458,11 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     _fitGameScreenAfterFrame();
   }
 
+  Future<void> _refreshGameFromHeader() async {
+    if (widget.gameRenderingModeController?.isBusy ?? false) return;
+    await widget.browserController.reload();
+  }
+
   Future<void> _refreshGameFrameFromHeader() async {
     final settings = widget.gameFrameRefreshShortcutSettings;
     if (settings == null ||
@@ -1981,6 +2481,29 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final reminder = widget.newShipReminderController;
+    if (reminder == null) return _buildShell(context);
+    return AnimatedBuilder(
+      animation: Listenable.merge([?widget.gameRenderingModeController]),
+      builder: (context, _) => NewShipReminderFeedback(
+        controller: reminder,
+        stateProvider: () => widget.gameStateController.state,
+        nativeWarningDialogPort:
+            widget.gameRenderingModeController?.mode.usesActivityWebView ==
+                    true &&
+                !(widget.gameRenderingModeController?.isBusy ?? false)
+            ? const MethodChannelNativeGameWarningDialogPort.forReminder(
+                'newShip',
+              )
+            : null,
+        presentationEnabled:
+            !(widget.gameRenderingModeController?.isBusy ?? false),
+        child: _buildShell(context),
+      ),
+    );
+  }
+
+  Widget _buildShell(BuildContext context) {
     final screenDisplayMode = widget.displayModeController.displayMode;
     final windowSize = MediaQuery.sizeOf(context);
     final menuHorizontal =
@@ -2010,7 +2533,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
     // HD keeps its own viewport and safe-area geometry while its modules can
     // use the minimal panel style.
     final flatShell = usesFlatPanel(size: uiSize, hd: hd) && !hd;
-    final bottomSafeArea = MediaQuery.viewPaddingOf(context).bottom;
+    final gameViewPadding = _gameViewPadding();
+    final bottomSafeArea = gameViewPadding.bottom;
     // A horizontal bar on the bottom screen edge sits between the content and
     // the gesture area, so in the flat layout the bar clears the gesture area
     // itself and the content above it does not.
@@ -2081,7 +2605,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
         widget.browserController,
         widget.audioController,
         ?widget.gameRenderingModeController,
-        widget.layoutSettingsController,
+        widget.layoutSettingsController.workspaceChanges,
       ]),
       builder: (context, _) {
         final actions = _browserActions(context);
@@ -2112,14 +2636,6 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
       },
     );
 
-    final logbookMenuExtent = shellNavigationExtent;
-    final logbookOccupiedInsets = menuHorizontal
-        ? EdgeInsets.only(
-            bottom: menuTop ? 0 : logbookMenuExtent + navigationGestureInset,
-          )
-        : menuOnRight
-        ? EdgeInsets.only(right: logbookMenuExtent)
-        : EdgeInsets.only(left: logbookMenuExtent);
     final panelAlignedNavigation =
         _workspaceIndex == 0 &&
         // Keep navigation beside both panels when the remaining workspace is
@@ -2172,7 +2688,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                       child: AnimatedBuilder(
                         animation: Listenable.merge([
                           widget.toolbarController,
-                          widget.layoutSettingsController,
+                          widget.layoutSettingsController.workspaceChanges,
                         ]),
                         builder: (context, _) {
                           final isCompact = uiSize.isCompactOrSmaller;
@@ -2381,6 +2897,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                                 null
                                                             ? null
                                                             : _refreshGameFrameFromHeader,
+                                                        onGameRefreshTap:
+                                                            _refreshGameFromHeader,
                                                         anchorageRepairStartedAt: widget
                                                             .gameStateController
                                                             .anchorageRepairStartedAt,
@@ -2407,9 +2925,17 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                             _fleetCenterInitialFleetId ??
                                                             1,
                                                         onFleetSelected: (fleetId) {
+                                                          if ((_fleetCenterInitialFleetId ??
+                                                                  1) ==
+                                                              fleetId) {
+                                                            return;
+                                                          }
                                                           setState(() {
+                                                            _fleetCenterInitialShipId =
+                                                                null;
                                                             _fleetCenterInitialFleetId =
                                                                 fleetId;
+                                                            _fleetOpenRequest++;
                                                           });
                                                         },
                                                         inventoryShowShips:
@@ -2495,19 +3021,13 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                             },
                                                         constructionMode:
                                                             _constructionCenterMode,
-                                                        onConstructionModeChanged: (mode) {
-                                                          setState(() {
-                                                            _constructionCenterMode =
-                                                                mode;
-                                                            if (mode ==
-                                                                ConstructionCenterMode
-                                                                    .development) {
-                                                              _developmentWorkbenchMode =
-                                                                  DevelopmentWorkbenchMode
-                                                                      .calculator;
-                                                            }
-                                                          });
-                                                        },
+                                                        onConstructionModeChanged:
+                                                            (mode) {
+                                                              setState(() {
+                                                                _constructionCenterMode =
+                                                                    mode;
+                                                              });
+                                                            },
                                                         developmentMode:
                                                             _developmentWorkbenchMode,
                                                         onDevelopmentModeChanged:
@@ -2689,16 +3209,6 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                               );
                                           final gameFlex =
                                               (gameAreaRatio * 1000).round();
-                                          // Only a side rail leaves the game
-                                          // column on the bottom screen edge;
-                                          // a stacked workspace puts the
-                                          // panel there. Not tied to the
-                                          // workspace index so the rect holds
-                                          // while the game is offstage.
-                                          final gameTouchesBottom =
-                                              flatShell &&
-                                              isLandscape &&
-                                              !menuHorizontal;
                                           final portraitGamePanelExtra =
                                               portraitGamePanelExtraExtent(
                                                 displayMode: widget
@@ -2713,12 +3223,21 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                 aspectRatio: 1200 / 720,
                                                 fullscreen: _gameFullscreen,
                                                 isLandscape: isLandscape,
+                                                fullscreenFitAxis:
+                                                    _windowLayoutController
+                                                        .fitAxis(
+                                                          physicalSize: View.of(
+                                                            context,
+                                                          ).physicalSize,
+                                                          isLandscape:
+                                                              currentWindowSize()
+                                                                  .aspectRatio >
+                                                              1,
+                                                        ),
                                                 displayMode: screenDisplayMode,
                                                 fitWithinBounds:
                                                     menuHorizontal &&
                                                     !_gameFullscreen,
-                                                centerAboveBottomInset:
-                                                    gameTouchesBottom,
                                                 child: GameSurfaceBoundary(
                                                   child: widget.gameSurface,
                                                 ),
@@ -2732,6 +3251,9 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                           Widget buildInfo({
                                             String? module,
                                           }) => _InformationPanel(
+                                            key: module == null
+                                                ? _settingsInformationPanelKey
+                                                : null,
                                             questCatalogController:
                                                 widget.questCatalogController,
                                             smartPanelController:
@@ -2779,6 +3301,8 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                                 widget.gameCaptureController,
                                             gameStateController:
                                                 widget.gameStateController,
+                                            sortieExperienceController: widget
+                                                .sortieExperienceController,
                                             moraleRecoveryTimerController: widget
                                                 .moraleRecoveryTimerController,
                                             battleController:
@@ -2786,13 +3310,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                             battlePredictionSettingsController:
                                                 widget
                                                     .battlePredictionSettingsController,
-                                            onOpenFleet: (fleetId) {
-                                              setState(() {
-                                                _fleetCenterInitialFleetId =
-                                                    fleetId;
-                                              });
-                                              _selectWorkspace(1);
-                                            },
+                                            onOpenFleet: _openFleet,
                                             onOpenRepair: (destination) {
                                               setState(() {
                                                 _repairCenterMode =
@@ -2810,6 +3328,7 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                               setState(() {
                                                 _questCenterInitialQuestId =
                                                     questId;
+                                                _questOpenRequest++;
                                               });
                                               _selectWorkspace(5);
                                             },
@@ -3157,283 +3676,335 @@ class _YahagiShellState extends State<YahagiShell> with WidgetsBindingObserver {
                                     ),
                                   ),
                                 ),
-                                UiScale(
-                                  // Settings keep standard control sizes in every mode.
-                                  scale: _workspaceIndex == 8 ? 1.0 : uiScale,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      if (_workspaceIndex == 1)
-                                        FleetInformationCenter(
-                                          controller:
-                                              widget.gameStateController,
-                                          moraleRecoveryTimerController: widget
-                                              .moraleRecoveryTimerController,
-                                          moraleMetricMode: widget
-                                              .layoutSettingsController
-                                              .fleetMoraleMetricMode,
-                                          onToggleMoraleMetricMode: widget
-                                              .layoutSettingsController
-                                              .toggleFleetMoraleMetricMode,
-                                          damagePulseMode: widget
-                                              .safetySettingsController
-                                              .battleStatusEffects
-                                              .pulseFilterFor(
-                                                BattleEffectSurface.fleet,
-                                              ),
-                                          moraleSparkleMode: widget
-                                              .safetySettingsController
-                                              .battleStatusEffects
-                                              .sparkleModeFor(
-                                                BattleEffectSurface.fleet,
-                                              ),
-                                          page: FleetInformationPage.fleet,
-                                          initialFleetId:
-                                              _fleetCenterInitialFleetId,
-                                          showContextHeader: false,
-                                        ),
-                                      if (_workspaceIndex == 2)
-                                        FleetInformationCenter(
-                                          controller:
-                                              widget.gameStateController,
-                                          page: FleetInformationPage.expedition,
-                                          initialFleetId:
-                                              _expeditionCheckFleetId,
-                                          onFleetSelected: (fleetId) {
-                                            setState(() {
-                                              _expeditionCheckFleetId = fleetId;
-                                            });
-                                          },
-                                          showContextHeader: false,
-                                          expeditionMode: _expeditionCenterMode,
-                                          onExpeditionModeChanged: (mode) {
-                                            setState(
-                                              () =>
-                                                  _expeditionCenterMode = mode,
-                                            );
-                                          },
-                                        ),
-                                      if (_workspaceIndex == 3)
-                                        FleetInformationCenter(
-                                          controller:
-                                              widget.gameStateController,
-                                          page: FleetInformationPage.repair,
-                                          initialFleetId:
-                                              _repairCenterInitialFleetId,
-                                          onFleetSelected: (fleetId) {
-                                            setState(() {
-                                              _repairCenterInitialFleetId =
-                                                  fleetId;
-                                            });
-                                          },
-                                          showContextHeader: false,
-                                          repairMode: _repairCenterMode,
-                                          onRepairModeChanged: (mode) {
-                                            setState(
-                                              () => _repairCenterMode = mode,
-                                            );
-                                          },
-                                          showRepairModeTabs: false,
-                                        ),
-                                      if (_workspaceIndex == 4)
-                                        FleetInformationCenter(
-                                          controller:
-                                              widget.gameStateController,
-                                          page:
-                                              FleetInformationPage.construction,
-                                          showContextHeader: false,
-                                          constructionMode:
-                                              _constructionCenterMode,
-                                          developmentRepository:
-                                              _developmentRepository,
-                                          developmentMode:
-                                              _developmentWorkbenchMode,
-                                          onDevelopmentModeChanged: (mode) {
-                                            setState(
-                                              () => _developmentWorkbenchMode =
-                                                  mode,
-                                            );
-                                          },
-                                          improvementController: widget
-                                              .improvementPlannerController,
-                                        ),
-                                      if (_workspaceIndex == 5)
-                                        QuestCenterPage(
-                                          controller:
-                                              widget.gameStateController,
-                                          displayMode: screenDisplayMode,
-                                          catalogController:
-                                              widget.questCatalogController,
-                                          initialQuestId:
-                                              _questCenterInitialQuestId,
-                                          showTitle: false,
-                                          mode: _questCenterMode,
-                                          filterController: _questFilters,
-                                          translationEnabled:
-                                              _questTranslationEnabled,
-                                          onTranslationChanged: (enabled) {
-                                            setState(
-                                              () => _questTranslationEnabled =
-                                                  enabled,
-                                            );
-                                          },
-                                          onModeChanged: (mode) {
-                                            setState(
-                                              () => _questCenterMode = mode,
-                                            );
-                                          },
-                                        ),
-                                      if (_workspaceIndex == 6)
-                                        LogbookPage(
-                                          battleController:
-                                              widget.battleController,
-                                          occupiedInsets: logbookOccupiedInsets,
-                                          selectedTabIndex: _logbookTabIndex,
-                                          onTabChanged: (value) {
-                                            setState(
-                                              () => _logbookTabIndex = value,
-                                            );
-                                          },
-                                        ),
-                                      if (_workspaceIndex == 7)
-                                        OwnedInventoryPage(
-                                          controller:
-                                              widget.gameStateController,
-                                          reminderController:
-                                              widget.newShipReminderController,
-                                          showOwned: _inventoryShowOwned,
-                                          onOwnershipChanged: (value) {
-                                            setState(
-                                              () => _inventoryShowOwned = value,
-                                            );
-                                          },
-                                          showShips: _inventoryShowShips,
-                                          onSectionChanged: (value) {
-                                            setState(
-                                              () => _inventoryShowShips = value,
-                                            );
-                                          },
-                                          showSectionControl: false,
-                                        ),
-                                      if (_workspaceIndex == 8)
-                                        SettingsPage(
-                                          layoutSettingsController:
-                                              widget.layoutSettingsController,
-                                          networkSettingsController:
-                                              widget.networkSettingsController,
-                                          gadgetBypassController:
-                                              widget.gadgetBypassController,
-                                          audioController:
-                                              widget.audioController,
-                                          captureModeController:
-                                              widget.captureModeController,
-                                          browserController:
-                                              widget.browserController,
-                                          gameCaptureController:
-                                              widget.gameCaptureController,
-                                          kcwikiReportController:
-                                              widget.kcwikiReportController,
-                                          prototypeStatusController:
-                                              widget.controller,
-                                          gameStateController:
-                                              widget.gameStateController,
-                                          senkaController:
-                                              widget.senkaController,
-                                          gameResourceCacheController: widget
-                                              .gameResourceCacheController,
-                                          safetySettingsController:
-                                              widget.safetySettingsController,
-                                          notificationSettingsController: widget
-                                              .notificationSettingsController,
-                                          battlePredictionSettingsController: widget
-                                              .battlePredictionSettingsController,
-                                          gameFrameRateSettingsController: widget
-                                              .gameFrameRateSettingsController,
-                                          gameRenderingModeController: widget
-                                              .gameRenderingModeController,
-                                          gameConnectorController:
-                                              widget.gameConnectorController,
-                                          backgroundGameRetentionController: widget
-                                              .backgroundGameRetentionController,
-                                          appExitSettingsController:
-                                              widget.appExitSettingsController,
-                                          isBattleActive:
-                                              widget.battleController.session !=
-                                                  null &&
-                                              !widget
-                                                  .battleController
-                                                  .session!
-                                                  .completed,
-                                          displayModeController:
-                                              widget.displayModeController,
-                                          currentVersion: widget.currentVersion,
-                                          releaseChecker: widget.releaseChecker,
-                                          screenAwakeController:
-                                              widget.screenAwakeController,
-                                          gameMouseWheelSettingsController: widget
-                                              .gameMouseWheelSettingsController,
-                                          gameFrameRefreshShortcutSettings: widget
-                                              .gameFrameRefreshShortcutSettings,
-                                          shipSubtitleSettingsController: widget
-                                              .shipSubtitleSettingsController,
-                                          shipSubtitleCatalogController: widget
-                                              .shipSubtitleCatalogController,
-                                          shipSubtitleRuntimeController: widget
-                                              .shipSubtitleRuntimeController,
-                                          toolbarDisplayController:
-                                              widget.toolbarDisplayController,
-                                          fcdMapController:
-                                              widget.fcdMapController,
-                                          questCatalogController:
-                                              widget.questCatalogController,
+                                LazyIndexedStack(
+                                  index: _workspaceIndex,
+                                  sizing: StackFit.expand,
+                                  children: [
+                                    const SizedBox.shrink(),
+                                    _workspacePane(
+                                      1,
+                                      uiScale,
+                                      FleetInformationCenter(
+                                        key: ValueKey(_fleetOpenRequest),
+                                        controller: widget.gameStateController,
+                                        moraleRecoveryTimerController: widget
+                                            .moraleRecoveryTimerController,
+                                        moraleMetricMode: widget
+                                            .layoutSettingsController
+                                            .fleetMoraleMetricMode,
+                                        onToggleMoraleMetricMode: widget
+                                            .layoutSettingsController
+                                            .toggleFleetMoraleMetricMode,
+                                        damagePulseMode: widget
+                                            .safetySettingsController
+                                            .battleStatusEffects
+                                            .pulseFilterFor(
+                                              BattleEffectSurface.fleet,
+                                            ),
+                                        moraleSparkleMode: widget
+                                            .safetySettingsController
+                                            .battleStatusEffects
+                                            .sparkleModeFor(
+                                              BattleEffectSurface.fleet,
+                                            ),
+                                        page: FleetInformationPage.fleet,
+                                        initialFleetId:
+                                            _fleetCenterInitialFleetId,
+                                        initialShipId:
+                                            _fleetCenterInitialShipId,
+                                        showContextHeader: false,
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      2,
+                                      uiScale,
+                                      FleetInformationCenter(
+                                        controller: widget.gameStateController,
+                                        page: FleetInformationPage.expedition,
+                                        initialFleetId: _expeditionCheckFleetId,
+                                        onFleetSelected: (fleetId) {
+                                          setState(() {
+                                            _expeditionCheckFleetId = fleetId;
+                                          });
+                                        },
+                                        showContextHeader: false,
+                                        expeditionMode: _expeditionCenterMode,
+                                        onExpeditionModeChanged: (mode) {
+                                          setState(
+                                            () => _expeditionCenterMode = mode,
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      3,
+                                      uiScale,
+                                      FleetInformationCenter(
+                                        controller: widget.gameStateController,
+                                        page: FleetInformationPage.repair,
+                                        initialFleetId:
+                                            _repairCenterInitialFleetId,
+                                        onFleetSelected: (fleetId) {
+                                          setState(() {
+                                            _repairCenterInitialFleetId =
+                                                fleetId;
+                                          });
+                                        },
+                                        showContextHeader: false,
+                                        repairMode: _repairCenterMode,
+                                        onRepairModeChanged: (mode) {
+                                          setState(
+                                            () => _repairCenterMode = mode,
+                                          );
+                                        },
+                                        showRepairModeTabs: false,
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      4,
+                                      uiScale,
+                                      FleetInformationCenter(
+                                        controller: widget.gameStateController,
+                                        page: FleetInformationPage.construction,
+                                        showContextHeader: false,
+                                        constructionMode:
+                                            _constructionCenterMode,
+                                        developmentRepository:
+                                            _developmentRepository,
+                                        developmentMode:
+                                            _developmentWorkbenchMode,
+                                        onDevelopmentModeChanged: (mode) {
+                                          setState(
+                                            () => _developmentWorkbenchMode =
+                                                mode,
+                                          );
+                                        },
+                                        improvementController:
+                                            widget.improvementPlannerController,
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      5,
+                                      uiScale,
+                                      QuestCenterPage(
+                                        controller: widget.gameStateController,
+                                        displayMode: screenDisplayMode,
+                                        catalogController:
+                                            widget.questCatalogController,
+                                        initialQuestId:
+                                            _questCenterInitialQuestId,
+                                        questOpenRequest: _questOpenRequest,
+                                        showTitle: false,
+                                        mode: _questCenterMode,
+                                        filterController: _questFilters,
+                                        translationEnabled:
+                                            _questTranslationEnabled,
+                                        onTranslationChanged: (enabled) {
+                                          setState(
+                                            () => _questTranslationEnabled =
+                                                enabled,
+                                          );
+                                        },
+                                        onModeChanged: (mode) {
+                                          setState(
+                                            () => _questCenterMode = mode,
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      6,
+                                      uiScale,
+                                      LogbookPage(
+                                        battleController:
+                                            widget.battleController,
+                                        sortieExperienceController:
+                                            widget.sortieExperienceController,
+                                        workspaceVisible: _workspaceIndex == 6,
+                                        sortieListRequest: _sortieListRequest,
+                                        selectedTabIndex: _logbookTabIndex,
+                                        onTabChanged: (value) {
+                                          setState(
+                                            () => _logbookTabIndex = value,
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      7,
+                                      uiScale,
+                                      OwnedInventoryPage(
+                                        controller: widget.gameStateController,
+                                        accountSession: _workspaceAccount,
+                                        reminderController:
+                                            widget.newShipReminderController,
+                                        showOwned: _inventoryShowOwned,
+                                        onOwnershipChanged: (value) {
+                                          setState(
+                                            () => _inventoryShowOwned = value,
+                                          );
+                                        },
+                                        showShips: _inventoryShowShips,
+                                        onSectionChanged: (value) {
+                                          setState(
+                                            () => _inventoryShowShips = value,
+                                          );
+                                        },
+                                        showSectionControl: false,
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      8,
+                                      1,
+                                      SettingsPage(
+                                        layoutSettingsController:
+                                            widget.layoutSettingsController,
+                                        networkSettingsController:
+                                            widget.networkSettingsController,
+                                        gadgetBypassController:
+                                            widget.gadgetBypassController,
+                                        audioController: widget.audioController,
+                                        captureModeController:
+                                            widget.captureModeController,
+                                        browserController:
+                                            widget.browserController,
+                                        gameCaptureController:
+                                            widget.gameCaptureController,
+                                        kcwikiReportController:
+                                            widget.kcwikiReportController,
+                                        prototypeStatusController:
+                                            widget.controller,
+                                        gameStateController:
+                                            widget.gameStateController,
+                                        senkaController: widget.senkaController,
+                                        gameResourceCacheController:
+                                            widget.gameResourceCacheController,
+                                        safetySettingsController:
+                                            widget.safetySettingsController,
+                                        notificationSettingsController: widget
+                                            .notificationSettingsController,
+                                        battlePredictionSettingsController: widget
+                                            .battlePredictionSettingsController,
+                                        gameFrameRateSettingsController: widget
+                                            .gameFrameRateSettingsController,
+                                        gameRenderingModeController:
+                                            widget.gameRenderingModeController,
+                                        gameConnectorController:
+                                            widget.gameConnectorController,
+                                        backgroundGameRetentionController: widget
+                                            .backgroundGameRetentionController,
+                                        appExitSettingsController:
+                                            widget.appExitSettingsController,
+                                        isBattleActive:
+                                            widget.battleController.session !=
+                                                null &&
+                                            !widget
+                                                .battleController
+                                                .session!
+                                                .completed,
+                                        displayModeController:
+                                            widget.displayModeController,
+                                        currentVersion: widget.currentVersion,
+                                        releaseChecker: widget.releaseChecker,
+                                        screenAwakeController:
+                                            widget.screenAwakeController,
+                                        gameMouseWheelSettingsController: widget
+                                            .gameMouseWheelSettingsController,
+                                        gameStartupCheckSettingsController: widget
+                                            .gameStartupCheckSettingsController,
+                                        gameFrameRefreshShortcutSettings: widget
+                                            .gameFrameRefreshShortcutSettings,
+                                        shipSubtitleSettingsController: widget
+                                            .shipSubtitleSettingsController,
+                                        shipSubtitleCatalogController: widget
+                                            .shipSubtitleCatalogController,
+                                        shipSubtitleRuntimeController: widget
+                                            .shipSubtitleRuntimeController,
+                                        toolbarDisplayController:
+                                            widget.toolbarDisplayController,
+                                        fcdMapController:
+                                            widget.fcdMapController,
+                                        questCatalogController:
+                                            widget.questCatalogController,
+                                        questProgressRulesController:
+                                            widget.questProgressRulesController,
+                                        sortieMapCatalogController:
+                                            widget.sortieMapCatalogController,
+                                        enemyCatalogController:
+                                            widget.enemyCatalogController,
+                                        improvementPlannerController:
+                                            widget.improvementPlannerController,
+                                        showTitle: false,
+                                        showDeveloperDiagnostics:
+                                            widget.showDeveloperDiagnostics,
+                                        diagnosticController:
+                                            widget.diagnosticController,
+                                        telemetryController:
+                                            widget.telemetryController,
+                                        selectedIndex: _settingsTabIndex,
+                                        onEditHeaderResources:
+                                            _openHeaderResourceSettings,
+                                        onEditDashboardLayout:
+                                            _openDashboardLayoutSettings,
+                                        onEditHdLayout:
+                                            widget
+                                                .layoutSettingsController
+                                                .hdSettings
+                                                .enabled
+                                            ? _openDashboardLayoutSettings
+                                            : null,
+                                      ),
+                                    ),
+                                    _workspacePane(
+                                      9,
+                                      uiScale,
+                                      widget.senkaController == null
+                                          ? const SizedBox.shrink()
+                                          : SenkaPage(
+                                              controller:
+                                                  widget.senkaController!,
+                                              accountSession:
+                                                  widget
+                                                      .gameStateController
+                                                      .accountSession ??
+                                                  LogbookDatabase
+                                                      .accountSession,
+                                              mode: _senkaCenterMode,
+                                              workspaceVisible:
+                                                  _workspaceIndex == 9,
+                                              onOpenSortieLog: () {
+                                                setState(() {
+                                                  _logbookTabIndex = 0;
+                                                  _sortieListRequest++;
+                                                });
+                                                _selectWorkspace(6);
+                                              },
+                                            ),
+                                    ),
+                                    _workspacePane(
+                                      10,
+                                      uiScale,
+                                      AnimatedBuilder(
+                                        animation: widget.gameStateController,
+                                        builder: (context, _) => ToolboxPage(
+                                          state:
+                                              widget.gameStateController.state,
+                                          mode: _toolboxMode,
+                                          workspaceVisible:
+                                              _workspaceIndex == 10,
+                                          gameModsController:
+                                              _gameModsController,
+                                          compositionDraftController:
+                                              _compositionDraftController ??=
+                                                  CompositionImageDraftController(),
                                           sortieMapCatalogController:
                                               widget.sortieMapCatalogController,
                                           enemyCatalogController:
                                               widget.enemyCatalogController,
-                                          improvementPlannerController: widget
-                                              .improvementPlannerController,
-                                          showTitle: false,
-                                          showDeveloperDiagnostics:
-                                              widget.showDeveloperDiagnostics,
-                                          diagnosticController:
-                                              widget.diagnosticController,
-                                          telemetryController:
-                                              widget.telemetryController,
-                                          selectedIndex: _settingsTabIndex,
                                         ),
-                                      if (_workspaceIndex == 9 &&
-                                          widget.senkaController != null)
-                                        SenkaPage(
-                                          controller: widget.senkaController!,
-                                          mode: _senkaCenterMode,
-                                          onOpenSortieLog: () {
-                                            setState(
-                                              () => _logbookTabIndex = 0,
-                                            );
-                                            _selectWorkspace(6);
-                                          },
-                                        ),
-                                      if (_workspaceIndex == 10)
-                                        AnimatedBuilder(
-                                          animation: widget.gameStateController,
-                                          builder: (context, _) => ToolboxPage(
-                                            state: widget
-                                                .gameStateController
-                                                .state,
-                                            mode: _toolboxMode,
-                                            gameModsController:
-                                                _gameModsController,
-                                            compositionDraftController:
-                                                _compositionDraftController ??=
-                                                    CompositionImageDraftController(),
-                                            sortieMapCatalogController: widget
-                                                .sortieMapCatalogController,
-                                            enemyCatalogController:
-                                                widget.enemyCatalogController,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -3535,7 +4106,7 @@ class WorkspaceNavigation extends StatelessWidget {
                 Expanded(
                   child: AnimatedBuilder(
                     animation: Listenable.merge([
-                      controller,
+                      controller.workspaceChanges,
                       ?gameStateController,
                     ]),
                     builder: (context, _) {
@@ -3886,6 +4457,7 @@ class _NavigationButton extends StatelessWidget {
 
 class _InformationPanel extends StatefulWidget {
   const _InformationPanel({
+    super.key,
     this.questCatalogController,
     required this.layoutSettingsController,
     required this.safetySettingsController,
@@ -3894,6 +4466,7 @@ class _InformationPanel extends StatefulWidget {
     required this.captureModeController,
     required this.gameCaptureController,
     required this.gameStateController,
+    required this.sortieExperienceController,
     required this.moraleRecoveryTimerController,
     required this.battleController,
     required this.battlePredictionSettingsController,
@@ -3931,10 +4504,11 @@ class _InformationPanel extends StatefulWidget {
   final CaptureModeController captureModeController;
   final GameCaptureController gameCaptureController;
   final GameStateController gameStateController;
+  final SortieExperienceController? sortieExperienceController;
   final MoraleRecoveryTimerController? moraleRecoveryTimerController;
   final BattleController battleController;
   final BattlePredictionSettingsController? battlePredictionSettingsController;
-  final ValueChanged<int> onOpenFleet;
+  final void Function(int fleetId, {int? shipId}) onOpenFleet;
   final ValueChanged<RepairDestination> onOpenRepair;
   final VoidCallback onOpenConstruction;
   final VoidCallback onOpenExpedition;
@@ -3948,6 +4522,40 @@ class _InformationPanel extends StatefulWidget {
 class _InformationPanelState extends State<_InformationPanel> {
   bool _isEditing = false;
   final Set<String> _hdCollapsed = {};
+  String? _selectedTabId;
+
+  bool _canCustomizeTabs() {
+    if (!widget.layoutSettingsController.uiLocked) return true;
+    final l10n = AppLocalizations.of(context)!;
+    TopNotice.show(context, message: l10n.uiLockedToast);
+    return false;
+  }
+
+  void _editTabOrder() {
+    if (_canCustomizeTabs()) beginEditing();
+  }
+
+  IconData _tabIcon(String id) => switch (id) {
+    'battle' => Icons.remove_red_eye_outlined,
+    'fleet' => Icons.directions_boat_filled_outlined,
+    'land_base' => Icons.flight_rounded,
+    'expedition' => Icons.explore_outlined,
+    'repair' => Icons.build_circle_outlined,
+    'construction' => Icons.handyman_outlined,
+    'quests' => Icons.assignment_outlined,
+    'pre_sortie' => Icons.security_outlined,
+    'sortie_experience' => Icons.trending_up,
+    _ => Icons.dashboard_outlined,
+  };
+
+  void beginEditing() {
+    if (!mounted || widget.layoutSettingsController.uiLocked) return;
+    if (widget.hd) {
+      widget.onHdEditingChanged?.call(true);
+    } else {
+      setState(() => _isEditing = true);
+    }
+  }
 
   LayoutSettingsController get _layout => widget.layoutSettingsController;
 
@@ -4020,6 +4628,11 @@ class _InformationPanelState extends State<_InformationPanel> {
         widget.battlePredictionSettingsController?.lastFormationHintEnabled ??
         true,
     sectionOrder: widget.battlePredictionSettingsController?.sectionOrder,
+    visibleSections: [
+      for (final section in BattlePredictionSection.values)
+        if (_layout.moduleDisplayFields('battle').contains(section.name))
+          section,
+    ],
     damagePulseMode: widget.safetySettingsController.battleStatusEffects
         .pulseFilterFor(BattleEffectSurface.prediction),
     collapsed: collapsed,
@@ -4178,6 +4791,14 @@ class _InformationPanelState extends State<_InformationPanel> {
             final editing =
                 (widget.hd ? widget.hdEditing : _isEditing) &&
                 !widget.layoutSettingsController.uiLocked;
+            final tabbed =
+                widget.layoutSettingsController.dashboardDisplayMode ==
+                    DashboardDisplayMode.tabs &&
+                !widget.hd &&
+                !widget.layoutSettingsController.hdSettings.enabled &&
+                !editing &&
+                widget.singleModule == null &&
+                !widget.hdPortrait;
             final collapsedIds =
                 widget.layoutSettingsController.dashboardCardCollapsed;
             final hiddenIds = widget.hd
@@ -4194,7 +4815,12 @@ class _InformationPanelState extends State<_InformationPanel> {
                       .contains(id),
                 )
                 .toList();
-            final visibleOrder = validCards
+            final availableCards = validCards.where(
+              (id) =>
+                  id != 'sortie_experience' ||
+                  widget.sortieExperienceController != null,
+            );
+            final visibleOrder = availableCards
                 .where(
                   (id) =>
                       !widget.excludedModules.contains(id) &&
@@ -4202,7 +4828,9 @@ class _InformationPanelState extends State<_InformationPanel> {
                 )
                 .toList();
             Widget buildCard(String id) {
-              final isCollapsed = widget.hd
+              final isCollapsed = tabbed
+                  ? false
+                  : widget.hd
                   ? editing || _hdCollapsed.contains(id)
                   : editing || collapsedIds.contains(id);
               void toggle() {
@@ -4246,6 +4874,7 @@ class _InformationPanelState extends State<_InformationPanel> {
                   shipTypeLabelMode:
                       widget.layoutSettingsController.fleetShipTypeLabelMode,
                   controller: widget.gameStateController,
+                  battleController: widget.battleController,
                   moraleRecoveryTimerController:
                       widget.moraleRecoveryTimerController,
                   damagePulseFilter: widget
@@ -4259,6 +4888,8 @@ class _InformationPanelState extends State<_InformationPanel> {
                   collapsed: isCollapsed,
                   onToggleCollapse: editing ? () {} : toggle,
                   onOpenFleet: widget.onOpenFleet,
+                  onOpenShip: (fleetId, shipId) =>
+                      widget.onOpenFleet(fleetId, shipId: shipId),
                 ),
                 'land_base' => LandBaseSummaryCard(
                   showLogo: widget.layoutSettingsController.moduleShowLogo(
@@ -4365,6 +4996,27 @@ class _InformationPanelState extends State<_InformationPanel> {
                         )
                       : null,
                 ),
+                'sortie_experience'
+                    when widget.sortieExperienceController != null =>
+                  SortieExperienceCard(
+                    controller: widget.sortieExperienceController!,
+                    gameState: widget.gameStateController,
+                    showLogo: widget.layoutSettingsController.moduleShowLogo(
+                      id,
+                    ),
+                    showTitle: widget.layoutSettingsController.moduleShowName(
+                      id,
+                    ),
+                    onOpenDisplaySettings: editing
+                        ? () => showModuleDisplaySettings(
+                            context,
+                            widget.layoutSettingsController,
+                            id,
+                          )
+                        : null,
+                    collapsed: isCollapsed,
+                    onToggleCollapse: editing ? () {} : toggle,
+                  ),
                 'smart' => switch (widget.smartPanelController) {
                   final smart? => SmartPanelCard(
                     controller: smart,
@@ -4415,7 +5067,7 @@ class _InformationPanelState extends State<_InformationPanel> {
 
             if (widget.singleModule == null && editing) {
               final controller = widget.layoutSettingsController;
-              final modules = validCards
+              final modules = availableCards
                   .where((id) => !widget.excludedModules.contains(id))
                   .toList();
               return PanelStyleScope(
@@ -4500,37 +5152,132 @@ class _InformationPanelState extends State<_InformationPanel> {
                         setState(() => _isEditing = true);
                       }
                     },
-              child: ListView(
-                primary: widget.hd ? false : null,
-                key: widget.singleModule == null
-                    ? null
-                    : ValueKey('hd-scroll-${widget.singleModule}'),
-                padding: widget.singleModule != null
-                    ? EdgeInsets.zero
-                    : widget.hd
-                    ? const EdgeInsets.all(8)
-                    : flat
-                    ? EdgeInsets.only(bottom: localBottomSafeArea)
-                    : EdgeInsets.fromLTRB(8, 8, 8, localBottomSafeArea),
-                children: [
-                  for (final id in visibleOrder) buildCard(id),
-                  if (hasError && widget.singleModule == null)
-                    Padding(
-                      key: const ValueKey('error_card'),
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: _InfoCard(
-                        title: AppLocalizations.of(context)!.gameStatusError,
-                        subtitle: runtimeMessageText(
-                          context,
-                          widget.gameCaptureController.errorMessage ??
-                              widget.browserController.errorMessage ??
-                              AppLocalizations.of(context)!.gameStatusErrorDesc,
-                        ),
-                        warning: true,
-                      ),
+              child: tabbed
+                  ? Builder(
+                      builder: (context) {
+                        final l10n = AppLocalizations.of(context)!;
+                        final selectedId = visibleOrder.contains(_selectedTabId)
+                            ? _selectedTabId!
+                            : visibleOrder.firstOrNull;
+                        // A hidden selection falls back permanently; restoring
+                        // that module later must not unexpectedly switch tabs.
+                        _selectedTabId = selectedId;
+                        return DashboardTabs(
+                          tabs: [
+                            for (final id in visibleOrder)
+                              DashboardTab(
+                                id: id,
+                                label:
+                                    !widget.layoutSettingsController
+                                        .moduleShowName(id)
+                                    ? ''
+                                    : switch (id) {
+                                        'battle' => l10n.briefingTabForecast,
+                                        'fleet' => l10n.briefingTabFleet,
+                                        'land_base' => l10n.briefingTabLandBase,
+                                        'expedition' =>
+                                          l10n.briefingTabExpedition,
+                                        'repair' => l10n.briefingTabRepair,
+                                        'construction' =>
+                                          l10n.briefingTabConstruction,
+                                        'quests' => l10n.briefingTabQuests,
+                                        'pre_sortie' =>
+                                          l10n.briefingTabPreSortie,
+                                        'sortie_experience' =>
+                                          l10n.sortieExperience,
+                                        _ => id,
+                                      },
+                                icon:
+                                    widget.layoutSettingsController
+                                            .moduleShowLogo(id) ||
+                                        !widget.layoutSettingsController
+                                            .moduleShowName(id)
+                                    ? _tabIcon(id)
+                                    : null,
+                                title: switch (id) {
+                                  'battle' => l10n.forecast,
+                                  'fleet' => l10n.fleetBrief,
+                                  'land_base' => l10n.landBaseBrief,
+                                  'expedition' => l10n.expeditionBrief,
+                                  'repair' => l10n.repairBrief,
+                                  'construction' => l10n.constructionBrief,
+                                  'quests' => l10n.questBrief,
+                                  'pre_sortie' => l10n.preSortieCheck,
+                                  'sortie_experience' => l10n.sortieExperience,
+                                  _ => id,
+                                },
+                              ),
+                          ],
+                          selectedId: selectedId ?? '',
+                          onSelected: (id) =>
+                              setState(() => _selectedTabId = id),
+                          onLongPressTab: (_) => _editTabOrder(),
+                          cardBuilder: buildCard,
+                          contentPadding: flat
+                              ? EdgeInsets.only(bottom: localBottomSafeArea)
+                              : EdgeInsets.fromLTRB(
+                                  8,
+                                  8,
+                                  8,
+                                  localBottomSafeArea,
+                                ),
+                          footer: hasError
+                              ? Padding(
+                                  padding: const EdgeInsets.only(bottom: 6),
+                                  child: _InfoCard(
+                                    title: l10n.gameStatusError,
+                                    subtitle: runtimeMessageText(
+                                      context,
+                                      widget
+                                              .gameCaptureController
+                                              .errorMessage ??
+                                          widget
+                                              .browserController
+                                              .errorMessage ??
+                                          l10n.gameStatusErrorDesc,
+                                    ),
+                                    warning: true,
+                                  ),
+                                )
+                              : null,
+                        );
+                      },
+                    )
+                  : ListView(
+                      primary: widget.hd ? false : null,
+                      key: widget.singleModule == null
+                          ? null
+                          : ValueKey('hd-scroll-${widget.singleModule}'),
+                      padding: widget.singleModule != null
+                          ? EdgeInsets.zero
+                          : widget.hd
+                          ? const EdgeInsets.all(8)
+                          : flat
+                          ? EdgeInsets.only(bottom: localBottomSafeArea)
+                          : EdgeInsets.fromLTRB(8, 8, 8, localBottomSafeArea),
+                      children: [
+                        for (final id in visibleOrder) buildCard(id),
+                        if (hasError && widget.singleModule == null)
+                          Padding(
+                            key: const ValueKey('error_card'),
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: _InfoCard(
+                              title: AppLocalizations.of(
+                                context,
+                              )!.gameStatusError,
+                              subtitle: runtimeMessageText(
+                                context,
+                                widget.gameCaptureController.errorMessage ??
+                                    widget.browserController.errorMessage ??
+                                    AppLocalizations.of(
+                                      context,
+                                    )!.gameStatusErrorDesc,
+                              ),
+                              warning: true,
+                            ),
+                          ),
+                      ],
                     ),
-                ],
-              ),
             );
           },
         ),

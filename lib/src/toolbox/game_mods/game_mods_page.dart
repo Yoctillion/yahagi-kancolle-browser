@@ -1,4 +1,6 @@
 import '../../theme/app_palette.dart';
+import '../../widgets/app_segmented_style.dart';
+import '../../widgets/top_notice.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -200,13 +202,27 @@ class _GameModsPageState extends State<GameModsPage> {
           ),
         ),
         chipTheme: theme.chipTheme.copyWith(
-          labelStyle: textTheme.labelLarge,
+          labelStyle: textTheme.labelLarge?.copyWith(
+            color: WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.selected)
+                  ? AppSegmentedStyle.foreground(context, true)
+                  : textTheme.labelLarge?.color ?? appColor(context, _ink),
+            ),
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 2),
           labelPadding: const EdgeInsets.symmetric(horizontal: 7),
-          side: BorderSide(color: appColor(context, _border)),
-          selectedColor: appColor(context, _gold.withValues(alpha: .18)),
+          side: WidgetStateBorderSide.resolveWith(
+            (states) => BorderSide(
+              color: states.contains(WidgetState.selected)
+                  ? AppSegmentedStyle.selectedBorder(context)
+                  : appColor(context, _border),
+            ),
+          ),
+          selectedColor: AppSegmentedStyle.selectedBackground(context),
           backgroundColor: appColor(context, _surface),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          shape: RoundedRectangleBorder(
+            borderRadius: AppSegmentedStyle.itemRadius(compact: true),
+          ),
         ),
         expansionTileTheme: ExpansionTileThemeData(
           iconColor: appColor(context, _muted),
@@ -712,6 +728,7 @@ class _GameModsPageState extends State<GameModsPage> {
     if (scan == null) return;
     final s = GameModsStrings.of(context);
     final confirmed = await showDialog<bool>(
+      barrierDismissible: false,
       context: context,
       builder: (context) => AlertDialog(
         title: Text(s.libraryReview),
@@ -802,7 +819,7 @@ class _GameModsPageState extends State<GameModsPage> {
                           ),
                         if (entry.detail != null && entry.detail!.isNotEmpty)
                           Text(
-                            entry.detail!,
+                            s.libraryScanDetail(entry.detail!),
                             style: appTextStyle(
                               context,
                               TextStyle(
@@ -1207,7 +1224,7 @@ class _GameModsPageState extends State<GameModsPage> {
           ),
         if (p.pendingRemoval) _badge(s.removing, removing: true),
         if (c.status.pending && !p.pendingRemoval)
-          _badge(s.pending, warning: true),
+          _badge(p.pendingUpdate ? s.updatePending : s.pending, warning: true),
         if (hits > 0) _badge(s.supplied(hits)),
         if (partial > 0) _badge(s.partialProvided(partial)),
         if (coordinateWritten > 0)
@@ -1304,6 +1321,8 @@ class _GameModsPageState extends State<GameModsPage> {
                         : c.status.pending
                         ? c.status.packages.any((p) => p.pendingRemoval)
                               ? s.pendingRemovalHint
+                              : c.status.packages.any((p) => p.pendingUpdate)
+                              ? s.pendingUpdateHint
                               : s.pendingHint
                         : s.telemetry(
                             c.status.providedFileCount,
@@ -1373,6 +1392,7 @@ class _GameModsPageState extends State<GameModsPage> {
     BuildContext context,
     String id,
   ) => showModalBottomSheet<void>(
+    isDismissible: false,
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -1599,6 +1619,17 @@ class _GameModsPageState extends State<GameModsPage> {
                     runSpacing: 8,
                     alignment: WrapAlignment.end,
                     children: [
+                      if (c.archiveUpdateSupported)
+                        OutlinedButton(
+                          key: Key('game-mods-update-$id'),
+                          onPressed: c.canEdit && !p.pendingRemoval
+                              ? () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_import(this.context, target: p));
+                                }
+                              : null,
+                          child: Text(s.updateArchive),
+                        ),
                       TextButton(
                         key: Key('game-mods-remove-$id'),
                         onPressed: c.canEdit && !p.pendingRemoval
@@ -1942,6 +1973,7 @@ class _GameModsPageState extends State<GameModsPage> {
   }
 
   Future<void> _help(BuildContext context) => showDialog<void>(
+    barrierDismissible: false,
     context: context,
     builder: (context) {
       final s = GameModsStrings.of(context);
@@ -1968,6 +2000,7 @@ class _GameModsPageState extends State<GameModsPage> {
     String action,
   ) async =>
       await showDialog<bool>(
+        barrierDismissible: false,
         context: context,
         builder: (context) {
           final s = GameModsStrings.of(context);
@@ -2020,7 +2053,8 @@ class _GameModsPageState extends State<GameModsPage> {
     }
   }
 
-  Future<void> _import(BuildContext context) async {
+  Future<void> _import(BuildContext context, {GameModPackage? target}) async {
+    final updating = target != null;
     if (c.librarySupported && !c.status.library.available) {
       final s = GameModsStrings.of(context);
       if (!await _confirm(
@@ -2033,30 +2067,48 @@ class _GameModsPageState extends State<GameModsPage> {
         return;
       }
     }
-    await c.pickArchive();
+    await c.pickArchive(updatePackageId: target?.id);
     if (!context.mounted) {
       await c.cancelImport();
       return;
     }
-    if (c.preflight == null) return;
+    if (c.preflight == null) {
+      if (updating) _showArchiveUpdateFeedback(context);
+      return;
+    }
     final s = GameModsStrings.of(context), candidate = c.preflight!;
+    final added = candidate.addedCount, removed = candidate.removedCount;
     final confirmed = await showDialog<bool>(
+      barrierDismissible: false,
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(s.preflight),
+        title: Text(updating ? s.updateArchive : s.preflight),
         content: SingleChildScrollView(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (updating) ...[
+                Text(
+                  target.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+              ],
               Text(
                 candidate.name,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+                style: updating
+                    ? null
+                    : const TextStyle(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               Text(s.preflightCounts(candidate)),
+              if (updating && added != null && removed != null) ...[
+                const SizedBox(height: 8),
+                Text(s.updateCounts(added, removed)),
+              ],
               const SizedBox(height: 12),
-              Text(s.importDefault),
+              Text(updating ? s.updateArchiveBody : s.importDefault),
               for (final warning in candidate.warnings)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -2075,7 +2127,9 @@ class _GameModsPageState extends State<GameModsPage> {
                 ? () => Navigator.pop(context, true)
                 : null,
             child: Text(
-              candidate.unsupportedCount > 0
+              updating
+                  ? s.confirmUpdate
+                  : candidate.unsupportedCount > 0
                   ? s.importSupported
                   : s.confirmImport,
             ),
@@ -2086,9 +2140,33 @@ class _GameModsPageState extends State<GameModsPage> {
     if (!mounted) return;
     if (confirmed == true) {
       await c.confirmImport();
+      if (updating && context.mounted) {
+        _showArchiveUpdateFeedback(context, updatedPackageId: target.id);
+      }
     } else {
       await c.cancelImport();
     }
+  }
+
+  void _showArchiveUpdateFeedback(
+    BuildContext context, {
+    String? updatedPackageId,
+  }) {
+    final s = GameModsStrings.of(context);
+    final error = c.errorCode;
+    final message = error != null
+        ? s.reason(error)
+        : c.status.packages.any(
+            (p) => p.id == updatedPackageId && !p.pendingUpdate,
+          )
+        ? s.updateUnchanged
+        : null;
+    if (message == null) return;
+    TopNotice.show(
+      context,
+      message: message,
+      tone: error == null ? TopNoticeTone.info : TopNoticeTone.error,
+    );
   }
 
   String _size(int bytes) => bytes >= 1024 * 1024

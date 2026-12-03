@@ -1,12 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yahagi_kancolle_browser/src/account/account_session.dart';
 import 'package:yahagi_kancolle_browser/src/bridge/captured_api_event.dart';
 import 'package:yahagi_kancolle_browser/src/game_state/game_state.dart';
+import 'package:yahagi_kancolle_browser/src/game_state/game_state_reducer.dart';
 import 'package:yahagi_kancolle_browser/src/notice/game_info_notice_controller.dart';
 import 'package:yahagi_kancolle_browser/src/practice/practice_exp.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_controller.dart';
 import 'package:yahagi_kancolle_browser/src/settings/layout_settings_store.dart';
+import 'package:yahagi_kancolle_browser/src/settings/top_notice_kind.dart';
 import 'package:yahagi_kancolle_browser/src/widgets/top_notice.dart';
+
+import '../fixtures/kcsapi_fixtures.dart';
 
 class TestTopNoticeSettingsStore
     implements LayoutSettingsStore, TopNoticeSettingsStore {
@@ -112,6 +117,7 @@ OwnedShip makeShip({
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late TestTopNoticeSettingsStore store;
   late LayoutSettingsController layoutController;
   late TopNoticeController topNoticeController;
@@ -151,6 +157,408 @@ void main() {
       captureDocumentId: 'doc1',
       captureDocumentStartedAtEpochMs: 1000,
     );
+  }
+
+  group('Expedition dispatch notices', () {
+    late GameInfoNoticeController controller;
+
+    setUp(() {
+      state = state.copyWith(
+        hasMasterData: true,
+        masterShips: const {
+          1: MasterShip(
+            id: 1,
+            name: '吹雪',
+            shipTypeId: 2,
+            maxFuel: 15,
+            maxAmmo: 20,
+          ),
+        },
+        ships: const {
+          1: OwnedShip(
+            id: 1,
+            masterId: 1,
+            level: 30,
+            currentFuel: 15,
+            currentAmmo: 20,
+          ),
+          2: OwnedShip(
+            id: 2,
+            masterId: 1,
+            level: 20,
+            currentFuel: 15,
+            currentAmmo: 20,
+          ),
+        },
+        fleets: const [
+          Fleet(id: 3, name: '第3舰队', shipIds: [1, 2]),
+        ],
+      );
+      controller = GameInfoNoticeController(
+        stateProvider: () => state,
+        layoutSettingsController: layoutController,
+        topNoticeController: topNoticeController,
+      );
+      addTearDown(controller.dispose);
+      addTearDown(layoutController.dispose);
+      addTearDown(topNoticeController.dispose);
+    });
+
+    CapturedApiEvent missionStart({
+      Object fleet = '3',
+      Object mission = '21',
+      Object completionTime = 1794474000000,
+      int apiResult = 1,
+    }) => kcsapiEvent(
+      '/kcsapi/api_req_mission/start',
+      {'api_complatetime': completionTime},
+      apiResult: apiResult,
+      requestParams: {'api_deck_id': fleet, 'api_mission_id': mission},
+    );
+
+    test(
+      'warns by default after a successful launch with a failing fleet',
+      () async {
+        final launch = missionStart();
+        expect(controller.supportsPath(launch.path), isTrue);
+        controller.accept(launch);
+        await controller.idle;
+        expect(topNoticeController.current?.message, '第 3 舰队执行的 21 号远征可能失败');
+        expect(topNoticeController.current?.tone, TopNoticeTone.warning);
+      },
+    );
+
+    test(
+      'ordinary success is sufficient even without sparkled ships',
+      () async {
+        controller.accept(missionStart(fleet: 3, mission: 1));
+        await controller.idle;
+        expect(topNoticeController.notices, isEmpty);
+      },
+    );
+    test('shows the display number for a lettered expedition', () async {
+      controller.accept(missionStart(mission: 101));
+      await controller.idle;
+      expect(topNoticeController.current?.message, '第 3 舰队执行的 A2 号远征可能失败');
+    });
+
+    test('requires a confirmed launch and valid request fields', () async {
+      for (final event in [
+        missionStart(apiResult: 0),
+        missionStart(completionTime: 0),
+        missionStart(fleet: 'unknown'),
+        missionStart(mission: 'unknown'),
+      ]) {
+        controller.accept(event);
+        await controller.idle;
+        expect(topNoticeController.notices, isEmpty);
+      }
+    });
+
+    test('does not warn for unknown mission rules or missing fleet', () async {
+      controller.accept(missionStart(mission: 999));
+      controller.accept(missionStart(fleet: 4));
+      await controller.idle;
+      expect(topNoticeController.notices, isEmpty);
+    });
+
+    test(
+      'does not treat missing ship and equipment data as a failed check',
+      () async {
+        state = state.copyWith(ships: {1: state.ships[1]!});
+        controller.accept(missionStart());
+        await controller.idle;
+        expect(topNoticeController.notices, isEmpty);
+
+        state = state.copyWith(
+          fleets: const [
+            Fleet(id: 3, name: '', shipIds: [1]),
+          ],
+          ships: const {
+            1: OwnedShip(
+              id: 1,
+              masterId: 1,
+              level: 30,
+              currentFuel: 15,
+              currentAmmo: 20,
+              slotIds: [999],
+            ),
+          },
+        );
+        controller.accept(missionStart());
+        await controller.idle;
+        expect(topNoticeController.notices, isEmpty);
+      },
+    );
+
+    test(
+      'checks transport drums against the fleet actually dispatched',
+      () async {
+        GameState transportFleet(int drumCarriers) => state.copyWith(
+          masterShips: {
+            ...state.masterShips,
+            2: const MasterShip(
+              id: 2,
+              name: '川内',
+              shipTypeId: 3,
+              maxFuel: 15,
+              maxAmmo: 20,
+            ),
+          },
+          masterSlotItems: const {
+            75: MasterSlotItem(id: 75, name: 'ドラム缶', type: [0, 0, 30]),
+          },
+          ships: {
+            for (var id = 1; id <= 5; id++)
+              id: OwnedShip(
+                id: id,
+                masterId: id == 1 ? 2 : 1,
+                level: 30,
+                currentFuel: 15,
+                currentAmmo: 20,
+                slotIds: id <= drumCarriers ? [id] : const [],
+              ),
+          },
+          slotItems: {
+            for (var id = 1; id <= drumCarriers; id++)
+              id: OwnedSlotItem(instanceId: id, masterSlotItemId: 75),
+          },
+          fleets: const [
+            Fleet(id: 3, name: '', shipIds: [1, 2, 3, 4, 5]),
+          ],
+        );
+        state = transportFleet(2);
+        controller.accept(missionStart());
+        state = transportFleet(3);
+        await controller.idle;
+        expect(topNoticeController.current?.message, '第 3 舰队执行的 21 号远征可能失败');
+
+        topNoticeController.hide();
+        controller.accept(missionStart());
+        await controller.idle;
+        expect(topNoticeController.notices, isEmpty);
+      },
+    );
+
+    test('uses the ordinary-success resupply requirement', () async {
+      state = state.copyWith(
+        ships: {
+          ...state.ships,
+          1: const OwnedShip(
+            id: 1,
+            masterId: 1,
+            level: 30,
+            currentFuel: 14,
+            currentAmmo: 20,
+          ),
+        },
+      );
+      controller.accept(missionStart(mission: 1));
+      await controller.idle;
+      expect(topNoticeController.current?.message, '第 3 舰队执行的 1 号远征可能失败');
+    });
+
+    test('the master switch disables dispatch warnings', () async {
+      await layoutController.setTopNoticeEnabled(false);
+      controller.accept(missionStart());
+      await controller.idle;
+      expect(topNoticeController.notices, isEmpty);
+    });
+  });
+
+  group('Independent fleet page notices', () {
+    late GameInfoNoticeController controller;
+
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      layoutController.dispose();
+      layoutController = await LayoutSettingsController.load(
+        SharedPreferencesLayoutSettingsStore(),
+      );
+      OwnedShip fleetShip(
+        int id, {
+        int hp = 7,
+        int maxHp = 30,
+        int fuel = 14,
+        int ammo = 20,
+      }) => OwnedShip(
+        id: id,
+        masterId: 1,
+        level: 90,
+        currentHp: hp,
+        maxHp: maxHp,
+        currentFuel: fuel,
+        currentAmmo: ammo,
+      );
+      state = state.copyWith(
+        hasMasterData: true,
+        maxShipCount: 8,
+        masterShips: const {
+          1: MasterShip(
+            id: 1,
+            name: '吹雪',
+            shipTypeId: 2,
+            maxFuel: 15,
+            maxAmmo: 20,
+          ),
+        },
+        ships: {
+          1: fleetShip(1, hp: 8, maxHp: 32, fuel: 15, ammo: 19),
+          2: fleetShip(2),
+          3: fleetShip(3),
+          4: fleetShip(4, maxHp: 31),
+          5: fleetShip(5, hp: 30, fuel: 15),
+        },
+        fleets: const [
+          Fleet(id: 4, name: '', shipIds: [4]),
+          Fleet(id: 2, name: '', shipIds: [2, 5]),
+          Fleet(id: 1, name: '', shipIds: [1]),
+          Fleet(id: 3, name: '', shipIds: [3], mission: FleetMission(state: 2)),
+        ],
+        repairDocks: const [RepairDock(id: 1, state: 1, shipId: 5)],
+      );
+      controller = GameInfoNoticeController(
+        stateProvider: () => state,
+        layoutSettingsController: layoutController,
+        topNoticeController: topNoticeController,
+      );
+      addTearDown(layoutController.dispose);
+      addTearDown(controller.dispose);
+      addTearDown(topNoticeController.dispose);
+    });
+
+    Future<List<String>> openPage(String page) async {
+      topNoticeController.hide();
+      controller.accept(
+        createEvent(
+          '/kcsapi/api_get_member/$page',
+          '{"api_result":1,"api_data":{}}',
+        ),
+      );
+      await controller.idle;
+      return topNoticeController.notices
+          .map((notice) => notice.message)
+          .toList();
+    }
+
+    test('sortie batches heavy, supply and capacity in that order', () async {
+      expect(await openPage('mapinfo'), [
+        '出击提醒：第 1、4 舰队有大破舰',
+        '出击提醒：第 1、4 舰队尚未补给',
+        '船位仅剩 3 个，请注意母港容量',
+      ]);
+    });
+
+    test('expedition skips docked fleets for heavy damage only', () async {
+      expect(await openPage('mission'), [
+        '远征提醒：第 4 舰队有大破舰',
+        '远征提醒：第 2、4 舰队尚未补给',
+      ]);
+    });
+
+    test(
+      'sortie capacity, heavy damage, and supply can be turned off separately',
+      () async {
+        await layoutController.setTopNoticeKindEnabled(
+          TopNoticeKind.sortieCapacity,
+          false,
+        );
+        expect(await openPage('mapinfo'), [
+          '出击提醒：第 1、4 舰队有大破舰',
+          '出击提醒：第 1、4 舰队尚未补给',
+        ]);
+        await layoutController.setTopNoticeKindEnabled(
+          TopNoticeKind.sortieHeavyDamage,
+          false,
+        );
+        expect(await openPage('mapinfo'), ['出击提醒：第 1、4 舰队尚未补给']);
+        await layoutController.setTopNoticeKindEnabled(
+          TopNoticeKind.sortieSupply,
+          false,
+        );
+        expect(await openPage('mapinfo'), isEmpty);
+      },
+    );
+
+    test(
+      'expedition heavy damage does not depend on the supply switch',
+      () async {
+        await layoutController.setTopNoticeKindEnabled(
+          TopNoticeKind.expeditionSupply,
+          false,
+        );
+        expect(await openPage('mission'), ['远征提醒：第 4 舰队有大破舰']);
+        await layoutController.setTopNoticeKindEnabled(
+          TopNoticeKind.expeditionHeavyDamage,
+          false,
+        );
+        expect(await openPage('mission'), isEmpty);
+      },
+    );
+
+    test(
+      'only notices for established damage and supply data are emitted',
+      () async {
+        state = state.copyWith(
+          hasMasterData: false,
+          maxShipCount: 100,
+          ships: {
+            1: makeShip(id: 1, currentHp: 0, maxHp: 32),
+            4: makeShip(id: 4, currentHp: 7, maxHp: 31),
+          },
+        );
+        expect(await openPage('mapinfo'), ['出击提醒：第 4 舰队有大破舰']);
+      },
+    );
+  });
+
+  for (final (kind, path, data) in [
+    (
+      TopNoticeKind.equipmentDevelopment,
+      '/kcsapi/api_req_kousyou/createitem',
+      '{"api_create_flag":0}',
+    ),
+    (
+      TopNoticeKind.equipmentImprovement,
+      '/kcsapi/api_req_kousyou/remodel_slot',
+      '{"api_remodel_flag":1}',
+    ),
+    (
+      TopNoticeKind.modernization,
+      '/kcsapi/api_req_kaisou/powerup',
+      '{"api_powerup_flag":0}',
+    ),
+    (
+      TopNoticeKind.marriage,
+      '/kcsapi/api_req_kaisou/marriage',
+      '{"api_id":1,"api_lucky":[15,50]}',
+    ),
+    (
+      TopNoticeKind.practiceExperience,
+      '/kcsapi/api_req_member/get_practice_enemyinfo',
+      '{"api_deck":{"api_ships":[{"api_level":99}]}}',
+    ),
+  ]) {
+    test('${kind.name} respects its individual switch', () async {
+      final controller = GameInfoNoticeController(
+        stateProvider: () => state,
+        layoutSettingsController: layoutController,
+        topNoticeController: topNoticeController,
+      );
+      addTearDown(controller.dispose);
+      addTearDown(topNoticeController.dispose);
+
+      final event = createEvent(path, '{"api_result":1,"api_data":$data}');
+      await layoutController.setTopNoticeKindEnabled(kind, false);
+      controller.accept(event);
+      await controller.idle;
+      expect(topNoticeController.notices, isEmpty);
+
+      await layoutController.setTopNoticeKindEnabled(kind, true);
+      controller.accept(event);
+      await controller.idle;
+      expect(topNoticeController.notices, hasLength(1));
+    });
   }
 
   test(
@@ -2642,6 +3050,503 @@ void main() {
           topNoticeController.current!.tone,
           equals(TopNoticeTone.success),
         );
+      },
+    );
+  });
+
+  group('Expedition supply check (/kcsapi/api_get_member/mission)', () {
+    const ddMaster = MasterShip(
+      id: 1,
+      name: '吹雪',
+      shipTypeId: 2,
+      maxFuel: 15,
+      maxAmmo: 20,
+    );
+
+    OwnedShip supplyShip({
+      required int id,
+      int masterId = 1,
+      int fuel = 15,
+      int ammo = 20,
+    }) {
+      return OwnedShip(
+        id: id,
+        masterId: masterId,
+        level: 90,
+        currentFuel: fuel,
+        currentAmmo: ammo,
+      );
+    }
+
+    GameState buildExpeditionState({
+      bool hasMasterData = true,
+      Map<int, MasterShip>? masterShips,
+      Map<int, OwnedShip>? ships,
+      List<Fleet>? fleets,
+    }) {
+      return state.copyWith(
+        hasMasterData: hasMasterData,
+        masterShips: masterShips ?? const {1: ddMaster},
+        ships:
+            ships ??
+            {
+              1: supplyShip(id: 1),
+              2: supplyShip(id: 2),
+              3: supplyShip(id: 3),
+              4: supplyShip(id: 4),
+            },
+        fleets:
+            fleets ??
+            const [
+              Fleet(id: 1, name: '第1舰队', shipIds: [1]),
+              Fleet(id: 2, name: '第2舰队', shipIds: [2]),
+              Fleet(id: 3, name: '第3舰队', shipIds: [3]),
+              Fleet(id: 4, name: '第4舰队', shipIds: [4]),
+            ],
+      );
+    }
+
+    test('supports /kcsapi/api_get_member/mission path', () {
+      final controller = GameInfoNoticeController(
+        stateProvider: () => state,
+        layoutSettingsController: layoutController,
+        topNoticeController: topNoticeController,
+      );
+      expect(controller.supportsPath('/kcsapi/api_get_member/mission'), isTrue);
+    });
+
+    test(
+      'posts no notice when Fleets 2, 3, and 4 are fully resupplied (even if Fleet 1 is not)',
+      () async {
+        final testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1, fuel: 0, ammo: 0), // Fleet 1 unresupplied
+            2: supplyShip(id: 2, fuel: 15, ammo: 20),
+            3: supplyShip(id: 3, fuel: 15, ammo: 20),
+            4: supplyShip(id: 4, fuel: 15, ammo: 20),
+          },
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => testState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current, isNull);
+      },
+    );
+
+    test(
+      'detects single unresupplied fleet (missing fuel only, missing ammo only, or non-flagship ship)',
+      () async {
+        // Case 1: Fleet 2 missing fuel only
+        var testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2, fuel: 12, ammo: 20),
+            3: supplyShip(id: 3),
+            4: supplyShip(id: 4),
+          },
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => testState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current?.message, equals('远征提醒：第 2 舰队尚未补给'));
+        expect(
+          topNoticeController.current?.tone,
+          equals(TopNoticeTone.warning),
+        );
+
+        // Case 2: Fleet 3 missing ammo only
+        topNoticeController.hide();
+        testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2),
+            3: supplyShip(id: 3, fuel: 15, ammo: 18),
+            4: supplyShip(id: 4),
+          },
+        );
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current?.message, equals('远征提醒：第 3 舰队尚未补给'));
+
+        // Case 3: Fleet 4 6th ship missing 1 ammo while first 5 ships are full
+        topNoticeController.hide();
+        testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2),
+            3: supplyShip(id: 3),
+            41: supplyShip(id: 41),
+            42: supplyShip(id: 42),
+            43: supplyShip(id: 43),
+            44: supplyShip(id: 44),
+            45: supplyShip(id: 45),
+            46: supplyShip(id: 46, fuel: 15, ammo: 19),
+          },
+          fleets: const [
+            Fleet(id: 1, name: '第1舰队', shipIds: [1]),
+            Fleet(id: 2, name: '第2舰队', shipIds: [2]),
+            Fleet(id: 3, name: '第3舰队', shipIds: [3]),
+            Fleet(id: 4, name: '第4舰队', shipIds: [41, 42, 43, 44, 45, 46]),
+          ],
+        );
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current?.message, equals('远征提醒：第 4 舰队尚未补给'));
+      },
+    );
+
+    test(
+      'combines multiple unresupplied fleets in ascending order (2, 3, 4)',
+      () async {
+        for (final sample in <({Set<int> unresupplied, String expected})>[
+          (unresupplied: {2, 3}, expected: '远征提醒：第 2、3 舰队尚未补给'),
+          (unresupplied: {2, 4}, expected: '远征提醒：第 2、4 舰队尚未补给'),
+          (unresupplied: {3, 4}, expected: '远征提醒：第 3、4 舰队尚未补给'),
+          (unresupplied: {2, 3, 4}, expected: '远征提醒：第 2、3、4 舰队尚未补给'),
+        ]) {
+          topNoticeController.hide();
+          final testState = buildExpeditionState(
+            ships: {
+              for (final id in [1, 2, 3, 4])
+                id: supplyShip(
+                  id: id,
+                  fuel: sample.unresupplied.contains(id) ? 10 : 15,
+                  ammo: 20,
+                ),
+            },
+            // Intentionally reverse fleet order to verify ascending 2, 3, 4 output
+            fleets: const [
+              Fleet(id: 4, name: '第4舰队', shipIds: [4]),
+              Fleet(id: 2, name: '第2舰队', shipIds: [2]),
+              Fleet(id: 1, name: '第1舰队', shipIds: [1]),
+              Fleet(id: 3, name: '第3舰队', shipIds: [3]),
+            ],
+          );
+          final controller = GameInfoNoticeController(
+            stateProvider: () => testState,
+            layoutSettingsController: layoutController,
+            topNoticeController: topNoticeController,
+          );
+
+          controller.accept(
+            createEvent(
+              '/kcsapi/api_get_member/mission',
+              '{"api_result":1,"api_data":{"api_list_items":[]}}',
+            ),
+          );
+          await controller.idle;
+          expect(topNoticeController.current?.message, equals(sample.expected));
+        }
+      },
+    );
+
+    test(
+      'skips fleets currently on expedition (state 1, 2, or 3) and empty/unlocked fleets',
+      () async {
+        final testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1, fuel: 0, ammo: 0),
+            2: supplyShip(id: 2, fuel: 5, ammo: 5), // On expedition
+            3: supplyShip(id: 3, fuel: 5, ammo: 5), // In port, unresupplied
+          },
+          fleets: const [
+            Fleet(id: 1, name: '第1舰队', shipIds: [1]),
+            Fleet(
+              id: 2,
+              name: '第2舰队',
+              shipIds: [2],
+              mission: FleetMission(state: 1, missionId: 2),
+            ),
+            Fleet(id: 3, name: '第3舰队', shipIds: [3]),
+            Fleet(id: 4, name: '第4舰队', shipIds: []), // Empty fleet
+          ],
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => testState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current?.message, equals('远征提醒：第 3 舰队尚未补给'));
+      },
+    );
+
+    test(
+      'does not false-alarm when master data is missing or ship/master records are incomplete',
+      () async {
+        // 1. hasMasterData == false
+        final noMasterState = buildExpeditionState(
+          hasMasterData: false,
+          ships: {2: supplyShip(id: 2, fuel: 0, ammo: 0)},
+        );
+        final controller1 = GameInfoNoticeController(
+          stateProvider: () => noMasterState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+        controller1.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller1.idle;
+        expect(topNoticeController.current, isNull);
+
+        // 2. Legacy MasterShip with maxFuel=0, maxAmmo=0 or missing ship/master entry
+        const legacyMaster = MasterShip(
+          id: 99,
+          name: 'Legacy',
+          shipTypeId: 2,
+          maxFuel: 0,
+          maxAmmo: 0,
+        );
+        final incompleteState = buildExpeditionState(
+          masterShips: const {99: legacyMaster},
+          ships: {
+            2: supplyShip(id: 2, masterId: 99, fuel: 0, ammo: 0),
+            3: supplyShip(id: 3, masterId: 999, fuel: 0, ammo: 0),
+          },
+          fleets: const [
+            Fleet(id: 2, name: '第2舰队', shipIds: [2, 888]),
+            Fleet(id: 3, name: '第3舰队', shipIds: [3]),
+          ],
+        );
+        final controller2 = GameInfoNoticeController(
+          stateProvider: () => incompleteState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+        controller2.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller2.idle;
+        expect(topNoticeController.current, isNull);
+      },
+    );
+
+    test(
+      'accepts Map, List, or omitted api_data when api_result == 1, and ignores api_result != 1',
+      () async {
+        final testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2, fuel: 0, ammo: 20),
+            3: supplyShip(id: 3),
+            4: supplyShip(id: 4),
+          },
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => testState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        for (final payload in <String>[
+          '{"api_result":1,"api_data":{"api_list_items":[{"api_mission_id":1,"api_state":0}],"api_limit_time":[0,0,0]}}',
+          '{"api_result":1,"api_data":[{"api_mission_id":1,"api_state":0}]}',
+          '{"api_result":1,"api_result_msg":"成功"}',
+        ]) {
+          topNoticeController.hide();
+          controller.accept(
+            createEvent('/kcsapi/api_get_member/mission', payload),
+          );
+          await controller.idle;
+          expect(
+            topNoticeController.current?.message,
+            equals('远征提醒：第 2 舰队尚未补给'),
+            reason: 'payload: $payload',
+          );
+        }
+
+        // Failed API response (api_result != 1) must be ignored
+        topNoticeController.hide();
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":201,"api_result_msg":"エラー"}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current, isNull);
+      },
+    );
+
+    test(
+      'respects topNoticeEnabled, topNoticeDurationSeconds, and preserves simultaneous quest notice',
+      () async {
+        final testState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2, fuel: 0, ammo: 0),
+            3: supplyShip(id: 3),
+            4: supplyShip(id: 4),
+          },
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => testState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        // Disabled -> no notice
+        await layoutController.setTopNoticeEnabled(false);
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(topNoticeController.current, isNull);
+
+        // Re-enabled + simultaneous quest in either order
+        await layoutController.setTopNoticeEnabled(true);
+        for (final questFirst in [true, false]) {
+          topNoticeController.hide();
+          void quest() => topNoticeController.show(
+            message: '任务完成',
+            tone: TopNoticeTone.quest,
+            appendWithin: const Duration(milliseconds: 500),
+          );
+          if (questFirst) quest();
+          controller.accept(
+            createEvent(
+              '/kcsapi/api_get_member/mission',
+              '{"api_result":1,"api_data":{"api_list_items":[]}}',
+            ),
+          );
+          await controller.idle;
+          if (!questFirst) quest();
+          expect(
+            topNoticeController.notices.map((n) => n.message),
+            unorderedEquals(['任务完成', '远征提醒：第 2 舰队尚未补给']),
+          );
+        }
+      },
+    );
+
+    test('multi-language parity across zh, zh_Hant, ja, ko, and en', () async {
+      final testState = buildExpeditionState(
+        ships: {
+          1: supplyShip(id: 1),
+          2: supplyShip(id: 2, fuel: 0, ammo: 20),
+          3: supplyShip(id: 3, fuel: 15, ammo: 0),
+          4: supplyShip(id: 4),
+        },
+      );
+      final controller = GameInfoNoticeController(
+        stateProvider: () => testState,
+        layoutSettingsController: layoutController,
+        topNoticeController: topNoticeController,
+      );
+
+      for (final sample in <(String, String)>[
+        ('zh', '远征提醒：第 2、3 舰队尚未补给'),
+        ('zh_Hant', '遠征提醒：第 2、3 艦隊尚未補給'),
+        ('ja', '遠征注意：第 2、3 艦隊が未補給です'),
+        ('ko', '원정 알림: 제 2, 3 함대가 미보급 상태입니다'),
+        ('en', 'Expedition alert: Fleet 2, 3 not resupplied'),
+      ]) {
+        topNoticeController.hide();
+        await layoutController.setLocaleCode(sample.$1);
+        controller.accept(
+          createEvent(
+            '/kcsapi/api_get_member/mission',
+            '{"api_result":1,"api_data":{"api_list_items":[]}}',
+          ),
+        );
+        await controller.idle;
+        expect(
+          topNoticeController.current?.message,
+          equals(sample.$2),
+          reason: 'locale: ${sample.$1}',
+        );
+      }
+    });
+
+    test(
+      'GameStateReducer keeps state identical on /kcsapi/api_get_member/mission and clears warning after charge',
+      () async {
+        final reducer = GameStateReducer();
+        var currentState = buildExpeditionState(
+          ships: {
+            1: supplyShip(id: 1),
+            2: supplyShip(id: 2, fuel: 10, ammo: 15),
+            3: supplyShip(id: 3),
+            4: supplyShip(id: 4),
+          },
+        );
+        final controller = GameInfoNoticeController(
+          stateProvider: () => currentState,
+          layoutSettingsController: layoutController,
+          topNoticeController: topNoticeController,
+        );
+
+        final missionEvent = createEvent(
+          '/kcsapi/api_get_member/mission',
+          '{"api_result":1,"api_data":{"api_list_items":[{"api_mission_id":1,"api_state":2}]}}',
+        );
+        expect(reducer.supportsPath(missionEvent.path), isTrue);
+        final reducedAfterMission = reducer.reduce(currentState, missionEvent);
+        expect(identical(reducedAfterMission, currentState), isTrue);
+
+        controller.accept(missionEvent);
+        await controller.idle;
+        expect(topNoticeController.current?.message, equals('远征提醒：第 2 舰队尚未补给'));
+
+        // Resupply Fleet 2 via /kcsapi/api_req_hokyu/charge
+        topNoticeController.hide();
+        final chargeEvent = createEvent(
+          '/kcsapi/api_req_hokyu/charge',
+          '{"api_result":1,"api_data":{"api_ship":[{"api_id":2,"api_fuel":15,"api_bull":20,"api_onslot":[0,0,0,0,0]}],"api_material":[1000,1000,1000,1000],"api_use_bou":0}}',
+        );
+        currentState = reducer.reduce(currentState, chargeEvent);
+
+        // Enter expedition screen again -> no warning
+        controller.accept(missionEvent);
+        await controller.idle;
+        expect(topNoticeController.current, isNull);
       },
     );
   });

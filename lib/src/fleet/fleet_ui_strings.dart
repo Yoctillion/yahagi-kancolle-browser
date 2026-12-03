@@ -61,6 +61,7 @@ abstract final class FleetUiKeys {
       'anti-sub': '对潜',
       'air-power': '制空',
       'line-of-sight': '索敌',
+      'transport-points': '运输量',
       'minimum-condition': '最低疲劳',
       'recovery-countdown': '恢复倒计时',
     },
@@ -87,9 +88,14 @@ abstract final class FleetUiKeys {
       'name': '任务名字',
       'progress': '任务进度',
     },
-    'battle': <String, String>{},
+    'battle': {
+      'sortieMap': '地图',
+      'enemyPreview': '提前剧透',
+      'predictionResult': '结果剧透',
+    },
     'pre_sortie': <String, String>{},
     'smart': <String, String>{},
+    'sortie_experience': <String, String>{},
   };
 
   static const moduleDisplayTitles = <String, String>{
@@ -101,6 +107,7 @@ abstract final class FleetUiKeys {
     'battle': '战斗简报显示内容',
     'pre_sortie': '出击准备显示内容',
     'smart': '动态显示内容',
+    'sortie_experience': '出击经验显示内容',
   };
 }
 
@@ -174,12 +181,28 @@ String fleetText(BuildContext context, String source) {
       "전투 요약 표시 항목",
       "Battle briefing display",
     ),
+    "地图": ("地图", "地圖", "マップ", "지도", "Map"),
+    "提前剧透": ("提前剧透", "提前劇透", "敵編成の先読み", "적 편성 미리 보기", "Enemy preview"),
+    "结果剧透": (
+      "结果剧透",
+      "結果劇透",
+      "戦闘結果の先読み",
+      "전투 결과 미리 보기",
+      "Battle outcome preview",
+    ),
     "出击准备显示内容": (
       "出击准备显示内容",
       "出擊準備顯示內容",
       "出撃準備の表示内容",
       "출격 준비 표시 항목",
       "Sortie preparation display",
+    ),
+    "出击经验显示内容": (
+      "出击经验显示内容",
+      "出擊經驗顯示內容",
+      "出撃経験値の表示内容",
+      "출격 경험치 표시 항목",
+      "Sortie EXP display",
     ),
     "胶囊外观": ("胶囊外观", "膠囊外觀", "カプセルの外観", "캡슐 모양", "Capsule appearance"),
     "动态显示内容": (
@@ -542,6 +565,8 @@ String fleetText(BuildContext context, String source) {
       return l10n.notificationExpedition;
     case "退避":
       return l10n.landBaseActionRetreat;
+    case "运输量":
+      return l10n.fleetTransportPoints;
     case "速度":
       return l10n.speed;
     case "雷装":
@@ -569,7 +594,7 @@ String fleetText(BuildContext context, String source) {
     "耐久": ("耐久", "耐久", "내구", "HP"),
     "功能区位置": ("功能區位置", "機能エリアの位置", "기능 영역 위치", "Panel position"),
     "拓展功能区位置": (
-      "拓展功能區位置",
+      "擴充功能區位置",
       "拡張機能エリアの位置",
       "확장 기능 영역 위치",
       "Extended panel position",
@@ -856,7 +881,7 @@ String fleetText(BuildContext context, String source) {
   const templates = <(String, String, String, String, String)>[
     (
       r"^当前配装预估发动概率约为 (\d+)%。$",
-      "目前配裝預估發動概率約為 {0}%。",
+      "目前配裝的預估發動機率約為 {0}%。",
       "現在の装備での推定発動率は約{0}%です。",
       "현재 장비 구성의 예상 발동 확률은 약 {0}%입니다.",
       "Estimated activation chance with the current equipment: about {0}%.",

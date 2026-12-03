@@ -20,10 +20,11 @@ class PreferencesQuestProgressStorage implements QuestProgressStorage {
       );
   @override
   Future<void> write(int account, String value) async {
-    await (await SharedPreferences.getInstance()).setString(
+    final written = await (await SharedPreferences.getInstance()).setString(
       'quest_progress_v1_$account',
       value,
     );
+    if (!written) throw StateError('Quest progress counter cache write failed');
   }
 }
 
@@ -36,19 +37,25 @@ class QuestStepProgress {
 
 /// Pure matching plus an ordered, account-scoped event ledger. No game requests.
 class QuestProgressEngine {
-  QuestProgressEngine({required this.goals, required this.storage});
-  final Map<int, QuestProgressGoal> goals;
+  QuestProgressEngine({
+    required Map<int, QuestProgressGoal> goals,
+    required this.storage,
+  }) : _goals = _freezeGoals(goals);
+  Map<int, QuestProgressGoal> _goals;
+  Map<int, QuestProgressGoal> get goals => _goals;
   final QuestProgressStorage storage;
   int _account = 0;
   int _generation = 0;
+  int? _restoringGeneration;
   final Map<int, _Record> _records = {};
   final Map<int, int> _ruleTypes = {};
   Map<int, GameQuest> _active = {};
   final Set<String> _seen = {};
   String _nodeToken = '';
   String _countedBattle = '';
-  int _fleetId = 1, _map = 0, _cell = 0;
+  int _fleetId = 0, _map = 0, _cell = 0, _bossCell = 0;
   bool _boss = false;
+  bool? _practice;
   String? _lastSaved;
   String? persistenceError;
 
@@ -72,6 +79,104 @@ class QuestProgressEngine {
     );
   }
 
+  /// Adopt an overlay after earlier API events have finished. All migration and
+  /// projection work is staged before publishing either rules or counters.
+  Future<GameState> replaceGoals(
+    GameState state,
+    Map<int, QuestProgressGoal> nextGoals,
+    DateTime now,
+  ) async {
+    final candidate = _freezeGoals({...goals, ...nextGoals}, validate: true);
+    if (state.memberId > 0 && _account != state.memberId) {
+      final restoring = restore(state, now);
+      final generation = _generation;
+      state = await restoring;
+      if (generation != _generation) {
+        if (_restoringGeneration == _generation) {
+          // The replacement belongs to the application, even when the caller's
+          // account read was invalidated. The current read will see these rules
+          // after it resumes; do not overwrite its unread ledger with emptiness.
+          _goals = candidate;
+          return state.copyWith(quests: {}, availableQuests: {});
+        }
+        state = state.copyWith(
+          memberId: _account,
+          quests: Map.of(_active),
+          availableQuests: {},
+          hasCompleteQuestData: false,
+        );
+      }
+    }
+    final valid = {
+      for (final e in state.quests.entries)
+        if (!e.value.isExpired(now) && !_expiredQuest(e.value, now))
+          e.key: e.value,
+    };
+    final available = {
+      for (final e in state.availableQuests.entries)
+        if (!e.value.isExpired(now) && !_expiredQuest(e.value, now))
+          e.key: e.value,
+    };
+    if (valid.length != state.quests.length ||
+        available.length != state.availableQuests.length) {
+      state = state.copyWith(
+        quests: valid,
+        availableQuests: available,
+        hasCompleteQuestData: false,
+      );
+    }
+    final staged = QuestProgressEngine(goals: candidate, storage: storage);
+    staged._ruleTypes.addAll(_ruleTypes);
+    for (final e in _records.entries) {
+      final record = _Record.fromJson(e.value.toJson());
+      if (_expired(e.key, record, now)) continue;
+      final goal = candidate[e.key];
+      final quest = state.quests[e.key] ?? _active[e.key];
+      if (goal != null) {
+        staged._migrateRecord(
+          record,
+          goal,
+          now,
+          previousGoal: goals[e.key],
+          quest: quest,
+        );
+      }
+      staged._records[e.key] = record;
+    }
+    for (final quest in state.quests.values) {
+      final goal = candidate[quest.id];
+      if (goal == null || goals[quest.id] != null) continue;
+      final record = staged._record(quest, now);
+      if (record.claimed || quest.isServerCompleted) continue;
+      // This aggregate predates the definition; it cannot establish any of
+      // the newly introduced per-step conditions.
+      record.counts
+        ..clear()
+        ..addAll({
+          for (final step in goal.steps.entries)
+            step.key: _int(step.value['init']),
+        });
+      record.blocked |= (quest.progressCurrent ?? 0) > 0;
+    }
+    final result = staged.expire(state, now);
+    _goals = candidate;
+    _records
+      ..clear()
+      ..addAll(staged._records);
+    _ruleTypes
+      ..clear()
+      ..addAll(staged._ruleTypes);
+    _active = Map.of(result.quests);
+    final generation = _generation;
+    try {
+      await _save();
+      if (generation == _generation) persistenceError = null;
+    } catch (error) {
+      if (generation == _generation) persistenceError = error.toString();
+    }
+    return result;
+  }
+
   Set<int> completedIds(DateTime now) => {
     for (final e in _records.entries)
       if (e.value.claimed && !_expired(e.key, e.value, now)) e.key,
@@ -87,6 +192,39 @@ class QuestProgressEngine {
           _int(e.value['required']),
         ),
     ];
+  }
+
+  /// Null hides the hint when the rule or current fleet data is unavailable.
+  List<int>? qualifyingFleetIds(int questId, GameState state) {
+    final goal = goals[questId];
+    if (goal == null || !_knownGoalShape(goal) || state.memberId <= 0) {
+      return null;
+    }
+    final steps = goal.fleetSteps;
+    if (steps == null || steps.isEmpty) return null;
+
+    final fleets = state.fleets.where(
+      (fleet) => fleet.id >= 1 && fleet.id <= 4,
+    );
+    if (fleets.isEmpty) return null;
+    final remodelGraph = steps.any(questStepUsesShipIds)
+        ? _QuestShipRemodelGraph(state.masterShips)
+        : null;
+    final qualifying = <int>[];
+    for (final fleet in fleets) {
+      final ships = _fleetShips(state, fleet.shipIds);
+      if (ships == null) return null;
+      if (ships.isEmpty) continue;
+      final shipIds = remodelGraph?.forShips(ships) ?? const <List<int>>[];
+      var allMatch = true;
+      for (final step in steps) {
+        final match = matchesQuestFleet(step, ships, shipIds: shipIds);
+        if (match == null) return null;
+        allMatch &= match;
+      }
+      if (allMatch) qualifying.add(fleet.id);
+    }
+    return qualifying..sort();
   }
 
   String periodFor(GameQuest quest, DateTime now) => questPeriodKey(
@@ -116,14 +254,10 @@ class QuestProgressEngine {
     _account = state.memberId;
     final account = _account;
     final generation = _generation;
+    _restoringGeneration = generation;
     _records.clear();
     _active = {};
     _seen.clear();
-    _nodeToken = '';
-    _countedBattle = '';
-    _map = 0;
-    _cell = 0;
-    _boss = false;
     _lastSaved = null;
     var found = false;
     final expiredIds = <int>{};
@@ -155,15 +289,8 @@ class QuestProgressEngine {
             if (_expired(id, r, now)) {
               expiredIds.add(id);
             } else {
-              final revision = goals[id]?.revision ?? 0;
-              if (r.ruleRevision < revision) {
-                // Counts observed under a weaker rule are useful reference
-                // progress, but require server confirmation after migration.
-                if (!r.claimed && r.counts.values.any((count) => count > 0)) {
-                  r.blocked = true;
-                }
-                r.ruleRevision = revision;
-              }
+              final goal = goals[id];
+              if (goal != null) _migrateRecord(r, goal, now);
               _records[id] = r;
             }
           }
@@ -180,10 +307,12 @@ class QuestProgressEngine {
           // A result retransmission after a reconnect must not count twice.
           _nodeToken = data['node']?.toString() ?? '';
           _countedBattle = data['counted']?.toString() ?? '';
-          _fleetId = _int(data['fleet'], 1);
+          _fleetId = _int(data['fleet']);
           _map = _int(data['map']);
           _cell = _int(data['cell']);
+          _bossCell = _int(data['bossCell']);
           _boss = data['boss'] == true;
+          _practice = data['practice'] as bool?;
         }
       }
     } catch (error) {
@@ -196,6 +325,8 @@ class QuestProgressEngine {
       _records.clear();
       _ruleTypes.clear();
       _active.clear();
+      _seen.clear();
+      _resetBattleContext();
     }
     if (!found && allowLegacy) {
       _active = {
@@ -213,7 +344,9 @@ class QuestProgressEngine {
       },
       hasCompleteQuestData: false,
     );
-    return expire(restored, now);
+    final result = expire(restored, now);
+    if (_restoringGeneration == generation) _restoringGeneration = null;
+    return result;
   }
 
   bool _expiredQuest(GameQuest q, DateTime now) =>
@@ -328,7 +461,7 @@ class QuestProgressEngine {
       next = next.copyWith(quests: valid, hasCompleteQuestData: false);
     }
     if (!RegExp(
-      r'/(questlist|clearitemget|start|stop|next|battle|battleresult|battle_result|result|charge|createitem|createship|destroyship|remodel_slot|powerup|destroyitem2)$',
+      r'/(questlist|clearitemget|start|stop|next|battle|battleresult|battle_result|result|port|charge|createitem|createship|destroyship|remodel_slot|powerup|destroyitem2)$',
     ).hasMatch(event.path)) {
       return _project(next, now);
     }
@@ -460,14 +593,21 @@ class QuestProgressEngine {
   }
 
   _Record _record(GameQuest q, DateTime now) => _records.putIfAbsent(q.id, () {
+    final goal = goals[q.id];
     final r = _Record(
-      questPeriodKey(_ruleTypes[q.id] ?? goals[q.id]?.type ?? 0, q.type, now),
+      questPeriodKey(goal?.type ?? _ruleTypes[q.id] ?? 0, q.type, now),
       q.type,
     );
-    r.ruleType = _ruleTypes[q.id];
-    final goal = goals[q.id];
+    r.ruleType = goal?.type ?? _ruleTypes[q.id];
     if (goal != null) {
       r.ruleRevision = goal.revision;
+      r.ruleFingerprint = _goalFingerprint(goal);
+      r.stepFingerprints.addAll(_stepFingerprints(goal));
+      r.stepRequirements.addAll({
+        for (final step in goal.steps.entries)
+          step.key: _int(step.value['required']),
+      });
+      r.resetInterval = _resetInterval(goal);
       // Legacy quest-only caches have no ledger revision to establish which
       // fleet rules produced their exact count.
       r.blocked =
@@ -479,16 +619,116 @@ class QuestProgressEngine {
         q.type,
         now,
       );
+      // Quest-only caches have no separate count-period marker. Do not turn
+      // yesterday's partial daily streak into progress for today on restore.
+      // As with ledger expiry, keep a fully reached streak for confirmation.
+      final expiredCount =
+          goal.raw['resetInterval'] != null &&
+          q.updatedAt != null &&
+          questPeriodKey(
+                _int(goal.raw['resetInterval']),
+                q.type,
+                q.updatedAt!,
+              ) !=
+              r.countPeriod;
       for (final e in goal.steps.entries) {
         r.counts[e.key] = q.isServerCompleted
             ? _int(e.value['required'])
-            : goal.steps.length == 1 && q.progressCurrent != null
+            : goal.steps.length == 1 &&
+                  q.progressCurrent != null &&
+                  (!expiredCount ||
+                      q.progressCurrent! >= _int(e.value['required']))
             ? q.progressCurrent!.clamp(0, _int(e.value['required']))
             : _int(e.value['init']);
       }
     }
     return r;
   });
+
+  void _migrateRecord(
+    _Record record,
+    QuestProgressGoal goal,
+    DateTime now, {
+    QuestProgressGoal? previousGoal,
+    GameQuest? quest,
+  }) {
+    final fingerprint = _goalFingerprint(goal);
+    final previousFingerprint = previousGoal == null
+        ? record.ruleFingerprint
+        : _goalFingerprint(previousGoal);
+    final changed =
+        previousFingerprint != null && previousFingerprint != fingerprint;
+    final interval = _resetInterval(goal);
+    final scheduleChanged = previousGoal != null
+        ? previousGoal.type != goal.type ||
+              _resetInterval(previousGoal) != interval
+        : record.ruleFingerprint != null &&
+              (record.ruleType != goal.type ||
+                  record.resetInterval != interval);
+    final countPeriod = interval == null
+        ? null
+        : questPeriodKey(interval, record.apiType, now);
+    final previouslyComplete = previousGoal != null
+        ? _allDone(previousGoal, record)
+        : record.stepRequirements.isNotEmpty
+        ? record.stepRequirements.entries.every(
+            (step) => (record.counts[step.key] ?? 0) >= step.value,
+          )
+        : !changed && _allDone(goal, record);
+    final expiredCount =
+        interval != null &&
+        record.countPeriod != countPeriod &&
+        !previouslyComplete;
+    final serverCompleted = quest?.isServerCompleted ?? false;
+    if (!record.claimed && !serverCompleted) {
+      // A semantic change must never turn old observations into new proof.
+      // This remains set even when later events reach the replacement total.
+      record.blocked |=
+          changed ||
+          (record.ruleRevision < goal.revision &&
+              record.counts.values.any((count) => count > 0));
+    }
+    final previousSteps = previousGoal == null
+        ? record.stepFingerprints
+        : _stepFingerprints(previousGoal);
+    final nextSteps = _stepFingerprints(goal);
+    final counts = <String, int>{};
+    for (final step in goal.steps.entries) {
+      final required = _int(step.value['required']);
+      final unchanged =
+          previousSteps[step.key] == nextSteps[step.key] ||
+          (previousFingerprint == null && record.counts.containsKey(step.key));
+      counts[step.key] = record.claimed || serverCompleted
+          ? required
+          : !scheduleChanged && !expiredCount && unchanged
+          ? (record.counts[step.key] ?? _int(step.value['init'])).clamp(
+              0,
+              required,
+            )
+          : _int(step.value['init']);
+    }
+    record.counts
+      ..clear()
+      ..addAll(counts);
+    record.stepFingerprints
+      ..clear()
+      ..addAll(nextSteps);
+    record.stepRequirements
+      ..clear()
+      ..addAll({
+        for (final step in goal.steps.entries)
+          step.key: _int(step.value['required']),
+      });
+    record.ruleFingerprint = fingerprint;
+    if (goal.revision > record.ruleRevision) {
+      record.ruleRevision = goal.revision;
+    }
+    record.ruleType = goal.type;
+    record.resetInterval = interval;
+    record.period = questPeriodKey(goal.type, record.apiType, now);
+    record.countPeriod = countPeriod;
+    if (serverCompleted) record.blocked = false;
+  }
 
   GameState expire(GameState state, DateTime now, {bool project = true}) {
     final valid = {
@@ -561,7 +801,15 @@ class QuestProgressEngine {
           required,
         );
       }
-      final verified = goal.completeOnCount && !record.blocked;
+      if (q.isServerCompleted) {
+        for (final step in goal.steps.entries) {
+          record.counts[step.key] = _int(step.value['required']);
+        }
+        count = total;
+        record.blocked = false;
+      }
+      final verified =
+          goal.completeOnCount && _knownGoalShape(goal) && !record.blocked;
       if (q.progressCurrent == count &&
           q.progressRequired == total &&
           q.localCompletionVerified == verified) {
@@ -586,17 +834,77 @@ class QuestProgressEngine {
     return changed ? state.copyWith(quests: quests) : state;
   }
 
-  List<MasterShip> _ships(GameState state, int fleetId) {
-    final fleet = state.fleets.where((f) => f.id == fleetId).firstOrNull;
-    if (fleet == null) return [];
+  List<MasterShip>? _fleetShips(GameState state, Iterable<int> ownedIds) {
     final result = <MasterShip>[];
-    for (final id in fleet.shipIds.where(
-      (id) => id > 0 && !state.combatState.escapedShipIds.contains(id),
-    )) {
-      final ship = state.ships[id];
-      final master = state.masterShips[ship?.masterId];
-      // Unknown ship data must not satisfy a maximum fleet size / flagship rule.
-      if (master == null) return [];
+    for (final id in ownedIds.where((id) => id > 0)) {
+      final master = state.masterShips[state.ships[id]?.masterId];
+      // Missing ship data cannot satisfy a fleet size or flagship rule.
+      if (master == null) return null;
+      result.add(master);
+    }
+    return result;
+  }
+
+  List<int>? _sortieFleetSlots(GameState state, int fleetId) {
+    if (fleetId <= 0) return null;
+    final fleet = state.fleets.where((f) => f.id == fleetId).firstOrNull;
+    return fleet?.shipIds;
+  }
+
+  List<MasterShip> _sortieShips(
+    GameState state,
+    int fleetId, {
+    bool includeEscort = false,
+  }) {
+    final main = _sortieFleetSlots(state, fleetId);
+    final escort = includeEscort ? _sortieFleetSlots(state, 2) : null;
+    if (main == null || (includeEscort && (escort == null || escort.isEmpty))) {
+      return const [];
+    }
+    final slots = escort == null ? main : [...main, ...escort];
+    return _fleetShips(
+          state,
+          slots.where((id) => !state.combatState.escapedShipIds.contains(id)),
+        ) ??
+        const [];
+  }
+
+  List<MasterShip> _battleShips(GameState state, LiveBattle battle) {
+    final hasEscort =
+        battle.context.combinedFleetType != CombinedFleetType.none ||
+        battle.friendEscort.isNotEmpty;
+    if (battle.friendMain.isEmpty && battle.friendEscort.isEmpty) {
+      return _sortieShips(
+        state,
+        battle.context.deckId,
+        includeEscort: hasEscort,
+      );
+    }
+    if (battle.friendMain.isEmpty ||
+        (hasEscort && battle.friendEscort.isEmpty)) {
+      return const [];
+    }
+    final escapedIds = state.combatState.escapedShipIds;
+    final fleets = [battle.context.deckId, if (hasEscort) 2];
+    for (final id in fleets) {
+      final slots = _sortieFleetSlots(state, id);
+      // Battle snapshots can omit occupied slots whose owned data is missing.
+      // Do not treat such a snapshot as a shorter fleet for quest matching.
+      if (slots != null &&
+          slots.any(
+            (id) =>
+                id > 0 &&
+                !escapedIds.contains(id) &&
+                !state.ships.containsKey(id),
+          )) {
+        return const [];
+      }
+    }
+    final result = <MasterShip>[];
+    for (final ship in battle.friendShips) {
+      if (ship.isEscaped || escapedIds.contains(ship.ownedShipId)) continue;
+      final master = state.masterShips[ship.masterId];
+      if (master == null) return const [];
       result.add(master);
     }
     return result;
@@ -614,47 +922,98 @@ class QuestProgressEngine {
     final path = event.path;
     final result = <QuestProgressEvent>[];
     final options = <String, dynamic>{'maparea': _map, 'mapcell': _cell};
-    var ships = _ships(previous, _fleetId);
+    var ships = _sortieShips(previous, _fleetId);
+    bool isCombinedSortie() =>
+        _fleetId == 1 && previous.combinedFleetType != CombinedFleetType.none;
+    final shipIdEvents = <String>{
+      for (final quest in next.quests.values)
+        if (quest.isAccepted)
+          for (final step
+              in goals[quest.id]?.steps.entries ??
+                  const <MapEntry<String, Map<String, dynamic>>>[])
+            if (questStepUsesShipIds(step.value)) step.key.split('@').first,
+    };
+    _QuestShipRemodelGraph? remodelGraph;
     void add(String kind, {int delta = 1, Map<String, dynamic>? extra}) {
       if (delta > 0) {
+        final shipIds = shipIdEvents.contains(kind) && ships.isNotEmpty
+            ? (remodelGraph ??= _QuestShipRemodelGraph(
+                previous.masterShips,
+              )).forShips(ships)
+            : null;
         result.add(
           QuestProgressEvent(
             kind,
             delta: delta,
-            options: {...options, ...?extra},
+            options: {...options, ...?extra, 'shipIds': ?shipIds},
             ships: ships,
           ),
         );
       }
     }
 
-    if (path.endsWith('/api_req_map/start') ||
+    if (path == '/kcsapi/api_port/port') {
+      _resetBattleContext();
+    } else if (path.endsWith('/api_req_map/start') ||
         path.endsWith('/api_req_map/next')) {
-      if (path.endsWith('/start')) {
-        _fleetId = _int(event.requestParams['api_deck_id'], 1);
-        add('sally');
+      final isStart = path.endsWith('/start');
+      if (isStart) {
+        _fleetId = _int(event.requestParams['api_deck_id']);
       }
-      _map = _int(data['api_maparea_id']) * 10 + _int(data['api_mapinfo_no']);
+      var area = _int(data['api_maparea_id']);
+      var map = _int(data['api_mapinfo_no']);
+      final previousArea = _map ~/ 10, previousMap = _map % 10;
+      if (!isStart &&
+          (area <= 0 || area == previousArea) &&
+          (map <= 0 || map == previousMap)) {
+        if (area <= 0) area = previousArea;
+        if (map <= 0) map = previousMap;
+      }
+      final mapCode = area * 10 + map;
+      final bossCell = _int(data['api_bosscell_no']);
+      _bossCell = bossCell > 0
+          ? bossCell
+          : isStart || mapCode != _map
+          ? 0
+          : _bossCell;
+      _map = mapCode;
       _cell = _int(data['api_no']);
-      _boss = _int(data['api_event_id']) == 5;
+      _boss =
+          (_bossCell > 0 && _cell == _bossCell) ||
+          _int(data['api_color_no']) == 5 ||
+          _int(data['api_event_id']) == 5;
+      _practice = false;
       _nodeToken = token;
       _countedBattle = '';
-      ships = _ships(previous, _fleetId);
+      ships = _sortieShips(
+        previous,
+        _fleetId,
+        includeEscort: isCombinedSortie(),
+      );
       options.addAll({'maparea': _map, 'mapcell': _cell});
-      if (path.endsWith('/next')) add('reach_mapcell');
+      add(isStart ? 'sally' : 'reach_mapcell');
     } else if (path.endsWith('/api_req_practice/battle')) {
+      _resetBattleContext();
       _fleetId = _int(
         data['api_deck_id'],
-        _int(event.requestParams['api_deck_id'], 1),
+        _int(event.requestParams['api_deck_id']),
       );
       _nodeToken = token;
-      _countedBattle = '';
+      _practice = true;
     } else if (path.endsWith('/battleresult') ||
         path.endsWith('/api_req_practice/battle_result')) {
-      if (_nodeToken.isEmpty || _countedBattle == _nodeToken) return [];
-      _countedBattle = _nodeToken;
       final practice = path.contains('practice');
-      final rank = data['api_win_rank']?.toString() ?? '';
+      final rank = BattleRank.parse(data['api_win_rank']);
+      if (_nodeToken.isEmpty ||
+          _countedBattle == _nodeToken ||
+          (_practice != null && practice != _practice) ||
+          rank == BattleRank.unknown) {
+        return [];
+      }
+      _countedBattle = _nodeToken;
+      if (!practice && isCombinedSortie()) {
+        ships = _sortieShips(previous, _fleetId, includeEscort: true);
+      }
       // Use the actual participating fleet and map snapshot, not a later edited fleet.
       if (battle != null &&
           battle.context.practice == practice &&
@@ -662,7 +1021,9 @@ class QuestProgressEngine {
               (battle.context.mapAreaId * 10 + battle.context.mapInfoNo ==
                       _map &&
                   battle.context.node == _cell))) {
-        ships = _ships(previous, battle.context.deckId);
+        if (battle.displayStage != BattleDisplayStage.navigation) {
+          ships = _battleShips(previous, battle);
+        }
         if (!practice && trusted) {
           for (final enemy in battle.enemyShips) {
             if (enemy.hpUnknown || !enemy.isSunk) continue;
@@ -671,20 +1032,23 @@ class QuestProgressEngine {
           }
         }
       }
+      final isS = rank == BattleRank.s;
+      final isAOrBetter = isS || rank == BattleRank.a;
+      final isWin = isAOrBetter || rank == BattleRank.b;
       if (practice) {
         add('practice');
-        if (['S', 'A', 'B'].contains(rank)) add('practice_win');
-        if (['S', 'A'].contains(rank)) add('practice_win_a');
-        if (rank == 'S') add('practice_win_s');
+        if (isWin) add('practice_win');
+        if (isAOrBetter) add('practice_win_a');
+        if (isS) add('practice_win_s');
       } else {
         add('battle');
-        if (['S', 'A', 'B'].contains(rank)) add('battle_win');
-        if (rank == 'S') add('battle_rank_s');
+        if (isWin) add('battle_win');
+        if (isS) add('battle_rank_s');
         if (_boss) {
           add('battle_boss');
-          if (['S', 'A', 'B'].contains(rank)) add('battle_boss_win');
-          if (['S', 'A'].contains(rank)) add('battle_boss_win_rank_a');
-          if (rank == 'S') add('battle_boss_win_rank_s');
+          if (isWin) add('battle_boss_win');
+          if (isAOrBetter) add('battle_boss_win_rank_a');
+          if (isS) add('battle_boss_win_rank_s');
         }
       }
     } else if (path.endsWith('/api_req_mission/result')) {
@@ -745,19 +1109,24 @@ class QuestProgressEngine {
     return result;
   }
 
+  void _resetBattleContext() {
+    _nodeToken = _countedBattle = '';
+    _fleetId = 0;
+    _map = _cell = _bossCell = 0;
+    _boss = false;
+    _practice = null;
+  }
+
   /// Invalidate in-flight restores without deleting this account's ledger.
   void resetSession() {
     _generation++;
+    _restoringGeneration = null;
     _account = 0;
     _records.clear();
     _ruleTypes.clear();
     _active.clear();
     _seen.clear();
-    _nodeToken = '';
-    _countedBattle = '';
-    _fleetId = 1;
-    _map = _cell = 0;
-    _boss = false;
+    _resetBattleContext();
     _lastSaved = null;
     persistenceError = null;
   }
@@ -767,10 +1136,7 @@ class QuestProgressEngine {
     _ruleTypes.clear();
     _active.clear();
     _seen.clear();
-    _nodeToken = '';
-    _countedBattle = '';
-    _map = _cell = 0;
-    _boss = false;
+    _resetBattleContext();
     _lastSaved = null;
     await _save();
   }
@@ -794,12 +1160,43 @@ class QuestProgressEngine {
       'fleet': _fleetId,
       'map': _map,
       'cell': _cell,
+      'bossCell': _bossCell,
       'boss': _boss,
+      'practice': _practice,
     });
     if (raw == _lastSaved) return;
     await storage.write(account, raw);
     if (generation == _generation) _lastSaved = raw;
   }
+}
+
+// A goal names the first remodel that counts. Walk only incoming remodel links:
+// later variants count as their ancestors, but never as unvisited descendants.
+class _QuestShipRemodelGraph {
+  _QuestShipRemodelGraph(Map<int, MasterShip> masters) {
+    for (final ship in masters.values) {
+      if (ship.id > 0 && ship.afterShipId > 0) {
+        _incoming.putIfAbsent(ship.afterShipId, () => []).add(ship.id);
+      }
+    }
+  }
+
+  final _incoming = <int, List<int>>{};
+  final _sources = <int, List<int>>{};
+
+  List<List<int>> forShips(List<MasterShip> ships) => [
+    for (final ship in ships)
+      _sources.putIfAbsent(ship.id, () {
+        final seen = <int>{};
+        final queue = [ship.id];
+        for (var i = 0; i < queue.length; i++) {
+          final current = queue[i];
+          if (current <= 0 || !seen.add(current)) continue;
+          queue.addAll(_incoming[current] ?? const []);
+        }
+        return seen.toList(growable: false);
+      }),
+  ];
 }
 
 int _int(dynamic value, [int fallback = 0]) => value is num
@@ -811,12 +1208,215 @@ List<int> _ids(dynamic value) => (value?.toString() ?? '')
     .where((v) => v > 0)
     .toList();
 
+const _goalMetadata = {'type', 'revision', 'fuzzy', 'resetInterval'};
+const _supportedQuestEvents = {
+  'battle',
+  'battle_boss',
+  'battle_boss_win',
+  'battle_boss_win_rank_a',
+  'battle_boss_win_rank_s',
+  'battle_rank_s',
+  'battle_win',
+  'create_item',
+  'create_ship',
+  'destory_item',
+  'destroy_ship',
+  'mission_success',
+  'practice',
+  'practice_win',
+  'practice_win_a',
+  'practice_win_s',
+  'reach_mapcell',
+  'remodel_item',
+  'remodel_ship',
+  'repair',
+  'sally',
+  'sinking',
+  'supply',
+};
+
+bool _knownGoalShape(QuestProgressGoal goal) =>
+    goal.raw.entries.every(
+      (e) => _goalMetadata.contains(e.key) || e.value is Map,
+    ) &&
+    goal.steps.keys.every(
+      (key) => _supportedQuestEvents.contains(key.split('@').first),
+    );
+
+int? _resetInterval(QuestProgressGoal goal) =>
+    goal.raw['resetInterval'] == null ? null : _int(goal.raw['resetInterval']);
+
+Map<int, QuestProgressGoal> _freezeGoals(
+  Map<int, QuestProgressGoal> goals, {
+  bool validate = false,
+}) => Map.unmodifiable({
+  for (final e in goals.entries)
+    e.key: _freezeGoal(e.key, e.value, validate: validate),
+});
+
+QuestProgressGoal _freezeGoal(
+  int id,
+  QuestProgressGoal goal, {
+  required bool validate,
+}) {
+  final raw = _freezeJson(goal.raw) as Map<String, dynamic>;
+  if (validate) {
+    if (id <= 0 || goal.id != id) {
+      throw FormatException('Invalid quest rule ID: $id');
+    }
+    for (final key in ['type', 'revision', 'resetInterval']) {
+      final value = raw[key];
+      if (raw.containsKey(key) && (value is! int || value < 0)) {
+        throw FormatException('Invalid quest rule $id.$key');
+      }
+      if (key != 'revision' &&
+          value is int &&
+          !{0, 1, 2, 3, 4, 8, 9}.contains(value) &&
+          !(value >= 101 && value <= 112)) {
+        throw FormatException('Invalid quest period $id.$key');
+      }
+    }
+    if (raw.containsKey('fuzzy') && raw['fuzzy'] is! bool) {
+      throw FormatException('Invalid quest rule $id.fuzzy');
+    }
+    for (final step in raw.entries.where((e) => e.value is Map)) {
+      final value = step.value as Map;
+      final required = value['required'], init = value['init'] ?? 0;
+      if (required is! int ||
+          required <= 0 ||
+          init is! int ||
+          init < 0 ||
+          init > required) {
+        throw FormatException('Invalid quest step $id.${step.key}');
+      }
+      for (final key in [
+        'shipType',
+        'maparea',
+        'mission',
+        'times',
+        'slotitemType2',
+        'slotitemId',
+        'mapcell',
+        'materialShipType',
+        'flagshipId',
+        'secondshipId',
+        'escortshipId',
+        'escortshipIdAll',
+        'flagship',
+        'secondship',
+        'escortship',
+        'shipNamesAll',
+        'flagshiptype',
+        'escortshiptype',
+        'flagshipclass',
+        'secondshipclass',
+        'escortshipclass',
+        'banshiptype',
+      ]) {
+        if (value.containsKey(key) && value[key] is! List) {
+          throw FormatException(
+            'Invalid quest constraint $id.${step.key}.$key',
+          );
+        }
+      }
+      for (final key in ['fleetlimit', 'materialShipMinCount']) {
+        if (value.containsKey(key) &&
+            (value[key] is! int || (value[key] as int) < 0)) {
+          throw FormatException(
+            'Invalid quest constraint $id.${step.key}.$key',
+          );
+        }
+      }
+      for (final key in [
+        'escortshipId',
+        'escortshipIdAll',
+        'escortship',
+        'shipNamesAll',
+        'escortshiptype',
+        'escortshipclass',
+      ]) {
+        if (!value.containsKey(key)) continue;
+        for (final group in value[key] as List) {
+          if (group is! List ||
+              group.length < 2 ||
+              group.length > 3 ||
+              group[0] is! List ||
+              (group[0] as List).isEmpty ||
+              group[1] is! int ||
+              (group[1] as int) <= 0 ||
+              (group.length == 3 && group[2] is! bool)) {
+            throw FormatException(
+              'Invalid quest fleet group $id.${step.key}.$key',
+            );
+          }
+        }
+      }
+    }
+  }
+  return QuestProgressGoal(id, raw);
+}
+
+dynamic _freezeJson(dynamic value) {
+  if (value is Map) {
+    final result = <String, dynamic>{};
+    for (final e in value.entries) {
+      if (e.key is! String) throw const FormatException('Non-string rule key');
+      result[e.key as String] = _freezeJson(e.value);
+    }
+    return Map<String, dynamic>.unmodifiable(result);
+  }
+  if (value is List) return List<dynamic>.unmodifiable(value.map(_freezeJson));
+  if (value == null ||
+      value is String ||
+      value is bool ||
+      (value is num && value.isFinite)) {
+    return value;
+  }
+  throw const FormatException('Invalid quest rule value');
+}
+
+dynamic _canonicalJson(dynamic value) {
+  if (value is Map) {
+    final keys = value.keys.cast<String>().toList()..sort();
+    return {for (final key in keys) key: _canonicalJson(value[key])};
+  }
+  if (value is List) return value.map(_canonicalJson).toList();
+  return value;
+}
+
+String _fingerprint(Map<String, dynamic> value) =>
+    sha256.convert(utf8.encode(jsonEncode(_canonicalJson(value)))).toString();
+
+String _goalFingerprint(QuestProgressGoal goal) => _fingerprint({
+  for (final e in goal.raw.entries)
+    if (e.key != 'revision' && e.key != 'description')
+      e.key: e.value is Map
+          ? {
+              for (final s in (e.value as Map).entries)
+                if (s.key != 'description') s.key.toString(): s.value,
+            }
+          : e.value,
+});
+
+Map<String, String> _stepFingerprints(QuestProgressGoal goal) => {
+  for (final step in goal.steps.entries)
+    step.key: _fingerprint({
+      for (final e in step.value.entries)
+        if (!{'description', 'required', 'init'}.contains(e.key))
+          e.key: e.value,
+    }),
+};
+
 class _Record {
   _Record(this.period, this.apiType);
   String period;
   String? countPeriod;
   int? ruleType;
   int ruleRevision = 0;
+  String? ruleFingerprint;
+  int? resetInterval;
+  final Map<String, String> stepFingerprints = {};
+  final Map<String, int> stepRequirements = {};
   final int apiType;
   final Map<String, int> counts = {};
   bool claimed = false, blocked = false;
@@ -825,6 +1425,10 @@ class _Record {
     'countPeriod': countPeriod,
     'ruleType': ruleType,
     'ruleRevision': ruleRevision,
+    'ruleFingerprint': ruleFingerprint,
+    'stepFingerprints': stepFingerprints,
+    'stepRequirements': stepRequirements,
+    'resetInterval': resetInterval,
     'type': apiType,
     'counts': counts,
     'claimed': claimed,
@@ -835,6 +1439,14 @@ class _Record {
     r.countPeriod = json['countPeriod'] as String?;
     r.ruleType = json['ruleType'] as int?;
     r.ruleRevision = _int(json['ruleRevision']);
+    r.ruleFingerprint = json['ruleFingerprint'] as String?;
+    r.resetInterval = json['resetInterval'] as int?;
+    for (final e in (json['stepFingerprints'] as Map? ?? {}).entries) {
+      if (e.value is String) r.stepFingerprints[e.key.toString()] = e.value;
+    }
+    for (final e in (json['stepRequirements'] as Map? ?? {}).entries) {
+      r.stepRequirements[e.key.toString()] = _int(e.value);
+    }
     r.claimed = json['claimed'] == true;
     r.blocked = json['blocked'] == true;
     for (final e in (json['counts'] as Map? ?? {}).entries) {

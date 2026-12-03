@@ -190,7 +190,7 @@ final class BackupArchive {
   // Archive data has its own compatibility version. Bumping the SQLite schema
   // alone must not make already exported v12 files unreadable. Before changing
   // the table contract, add a migrator in _tablesForArchiveSchema.
-  static const int logbookArchiveSchema = 12;
+  static const int logbookArchiveSchema = 13;
   static const List<String> _v12Tables = [
     'battle_logs',
     'map_resource_logs',
@@ -201,10 +201,15 @@ final class BackupArchive {
     'development_logs',
     'retirement_logs',
   ];
+  static const List<String> _v13Tables = [
+    ..._v12Tables,
+    LogbookDatabase.experienceTable,
+  ];
 
   static List<String> _tablesForArchiveSchema(Object? schema) =>
       switch (schema) {
         12 => _v12Tables,
+        13 => _v13Tables,
         _ => throw const FormatException('Unsupported logbook archive schema'),
       };
 
@@ -214,6 +219,7 @@ final class BackupArchive {
     required this.compositions,
     this.writerId = '',
     this.rowIds = const {},
+    this.writerRowIds = const {},
     this.senkaRaw,
     this.senkaSources = const {},
   });
@@ -232,6 +238,15 @@ final class BackupArchive {
   /// Main-database row ID -> archive row ID for [writerId].
   final Map<String, Map<String, int>> rowIds;
 
+  /// Retain each database's source IDs when another database writes the file.
+  /// [rowIds] remains the current writer's projection for older readers.
+  final Map<String, Map<String, Map<String, int>>> writerRowIds;
+
+  Map<String, Map<String, Map<String, int>>> _allWriterRowIds() => {
+    ...writerRowIds,
+    if (writerId.isNotEmpty) writerId: rowIds,
+  };
+
   BackupArchive merge(
     Map<String, List<Map<String, Object?>>> currentTables,
     List<CompositionRecord> currentCompositions, {
@@ -241,6 +256,7 @@ final class BackupArchive {
   }) {
     final mergedTables = <String, List<Map<String, Object?>>>{};
     final mergedRowIds = <String, Map<String, int>>{};
+    final allWriterRowIds = _allWriterRowIds();
     for (final table in LogbookDatabase.backupTables) {
       if (table == 'pending_construction_logs') {
         mergedTables[table] = currentTables[table]!;
@@ -250,10 +266,18 @@ final class BackupArchive {
       for (final row in tables[table]!) {
         rows[row['id']] = row;
       }
-      final ids = this.writerId == writerId
-          ? Map<String, int>.from(rowIds[table] ?? const {})
-          : <String, int>{};
-      final eventIds = table == 'map_resource_logs'
+      // Experience events keep their identity even if a restore assigns a
+      // different local row ID. Do not carry writer row mappings for them.
+      final experience = table == LogbookDatabase.experienceTable;
+      final ids = experience
+          ? <String, int>{}
+          : Map<String, int>.from(
+              allWriterRowIds[writerId]?[table] ??
+                  (this.writerId == writerId ? rowIds[table] : null) ??
+                  const {},
+            );
+      final hasEventKey = table == 'map_resource_logs' || experience;
+      final eventIds = hasEventKey
           ? <Object?, int>{
               for (final entry in rows.entries)
                 if (entry.key is int)
@@ -279,12 +303,12 @@ final class BackupArchive {
             targetId = nextId++;
           }
         }
-        ids['$sourceId'] = targetId;
+        if (!experience) ids['$sourceId'] = targetId;
         rows[targetId] = {...row, 'id': targetId};
-        if (table == 'map_resource_logs') eventIds[row['event_key']] = targetId;
+        if (hasEventKey) eventIds[row['event_key']] = targetId;
       }
       mergedTables[table] = rows.values.toList();
-      mergedRowIds[table] = ids;
+      if (!experience) mergedRowIds[table] = ids;
     }
     final constructionIds = mergedRowIds['construction_logs'] ?? const {};
     final currentConstructionIds = <int>{
@@ -325,6 +349,10 @@ final class BackupArchive {
       compositions: records.values.toList(),
       writerId: writerId,
       rowIds: mergedRowIds,
+      writerRowIds: {
+        ...allWriterRowIds,
+        if (writerId.isNotEmpty) writerId: mergedRowIds,
+      },
       senkaRaw: senkaRaw ?? this.senkaRaw,
       senkaSources: sources,
     );
@@ -339,10 +367,83 @@ final class BackupArchive {
     return mapEquals(a, b);
   }
 
+  static void _validateWriterMappingLimits(Map mappings) {
+    // Bound the new dimension without reducing the old per-table allowance.
+    // Reject overflow rather than evicting identities and duplicating history.
+    if (mappings.length > 256) {
+      throw const FormatException('Too many backup writers');
+    }
+    var total = 0;
+    for (final writer in mappings.entries) {
+      if (writer.key is! String ||
+          (writer.key as String).isEmpty ||
+          (writer.key as String).length > 100 ||
+          writer.value is! Map) {
+        throw const FormatException('Invalid backup writer mapping');
+      }
+      for (final table in (writer.value as Map).entries) {
+        if (!LogbookDatabase.backupTables.contains(table.key) ||
+            table.value is! Map ||
+            (table.value as Map).length > 1000000) {
+          throw const FormatException('Invalid backup writer mapping');
+        }
+        total += (table.value as Map).length;
+        if (total > LogbookDatabase.backupTables.length * 1000000) {
+          throw const FormatException('Too many backup row mappings');
+        }
+      }
+    }
+  }
+
+  static Map<String, Map<String, Map<String, int>>> _decodeWriterRowIds(
+    Object? raw,
+    Map<String, List<Map<String, Object?>>> tables,
+  ) {
+    if (raw == null) return {};
+    if (raw is! Map) {
+      throw const FormatException('Invalid backup writer mappings');
+    }
+    _validateWriterMappingLimits(raw);
+    final existingIds = <String, Set<int>>{};
+    final result = <String, Map<String, Map<String, int>>>{};
+    for (final writer in raw.entries) {
+      final mappedTables = <String, Map<String, int>>{};
+      for (final table in (writer.value as Map).entries) {
+        final name = table.key as String;
+        final targets = existingIds.putIfAbsent(
+          name,
+          () => tables[name]!.map((row) => row['id']).whereType<int>().toSet(),
+        );
+        final ids = <String, int>{};
+        final usedTargets = <int>{};
+        for (final entry in (table.value as Map).entries) {
+          final sourceId = entry.key is String
+              ? int.tryParse(entry.key as String)
+              : null;
+          final targetId = entry.value;
+          if (sourceId == null ||
+              sourceId <= 0 ||
+              '$sourceId' != entry.key ||
+              targetId is! int ||
+              !targets.contains(targetId) ||
+              !usedTargets.add(targetId)) {
+            throw const FormatException('Invalid backup writer row mapping');
+          }
+          ids[entry.key as String] = targetId;
+        }
+        mappedTables[name] = ids;
+      }
+      result[writer.key as String] = mappedTables;
+    }
+    return result;
+  }
+
   Uint8List encode({
     int maxPlainBytes = 250 * 1024 * 1024,
     int maxEncodedBytes = 100 * 1024 * 1024,
   }) {
+    final allWriterRowIds = _allWriterRowIds();
+    _validateWriterMappingLimits(allWriterRowIds);
     if (senkaRaw != null) validateSenkaArchiveRaw(senkaRaw!, memberId);
     if (senkaRaw == null && senkaSources.isNotEmpty) {
       throw const FormatException(
@@ -374,6 +475,7 @@ final class BackupArchive {
         'compositions': compositions.map((record) => record.toJson()).toList(),
         'writerId': writerId,
         'rowIds': rowIds,
+        if (allWriterRowIds.isNotEmpty) 'writerRowIds': allWriterRowIds,
         if (senkaRaw != null) ...{'senkaSchema': 1, 'senkaRaw': senkaRaw},
         if (senkaSources.isNotEmpty) 'senkaSources': senkaSources,
       });
@@ -437,15 +539,8 @@ final class BackupArchive {
         value['compositions'] is! List) {
       throw const FormatException('Invalid backup content');
     }
-    final archiveTables = _tablesForArchiveSchema(value['logbookSchema']);
-    if (!setEquals(
-      archiveTables.toSet(),
-      LogbookDatabase.backupTables.toSet(),
-    )) {
-      // Future DB schemas must explicitly translate the old archive tables
-      // before restore or merge; silently dropping a table loses history.
-      throw const FormatException('Logbook archive migration is required');
-    }
+    final schema = value['logbookSchema'];
+    final archiveTables = _tablesForArchiveSchema(schema);
     final rawTables = value['tables'] as Map;
     if (!setEquals(rawTables.keys.toSet(), archiveTables.toSet())) {
       throw const FormatException('Invalid logbook table list');
@@ -471,6 +566,10 @@ final class BackupArchive {
           throw FormatException('Invalid $table IDs');
         }
       }
+    }
+    if (schema == 12) tables[LogbookDatabase.experienceTable] = const [];
+    if (!setEquals(tables.keys.toSet(), LogbookDatabase.backupTables.toSet())) {
+      throw const FormatException('Logbook archive migration is required');
     }
     final memberId = value['memberId'] as int;
     final String? senkaRaw;
@@ -515,9 +614,7 @@ final class BackupArchive {
     }
     final rowIds = <String, Map<String, int>>{};
     if (rawIds is Map) {
-      if (rawIds.keys.any(
-        (key) => !LogbookDatabase.backupTables.contains(key),
-      )) {
+      if (rawIds.keys.any((key) => !archiveTables.contains(key))) {
         throw const FormatException('Invalid backup row mapping');
       }
       for (final table in LogbookDatabase.backupTables) {
@@ -547,6 +644,23 @@ final class BackupArchive {
         }
       }
     }
+    final writerRowIds = _decodeWriterRowIds(value['writerRowIds'], tables);
+    if (writerId is String && writerId.isNotEmpty) {
+      final currentMapping = writerRowIds[writerId];
+      if (currentMapping != null &&
+          !LogbookDatabase.backupTables.every(
+            (table) => mapEquals(
+              currentMapping[table] ?? const <String, int>{},
+              rowIds[table] ?? const <String, int>{},
+            ),
+          )) {
+        throw const FormatException(
+          'Conflicting current backup writer mapping',
+        );
+      }
+      writerRowIds[writerId] = rowIds;
+    }
+    _validateWriterMappingLimits(writerRowIds);
     final records = <CompositionRecord>[];
     for (final raw in value['compositions'] as List) {
       if (raw is! Map<String, dynamic>) {
@@ -572,6 +686,7 @@ final class BackupArchive {
       compositions: records,
       writerId: writerId as String? ?? '',
       rowIds: rowIds,
+      writerRowIds: writerRowIds,
       senkaRaw: senkaRaw,
       senkaSources: senkaSources,
     );
@@ -818,6 +933,7 @@ final class RecordBackupService extends ChangeNotifier {
     this.deleteAdoptedBaseline,
     this.afterJournalWritten,
     this.afterRestoreStage,
+    this.beforeManualSnapshot,
     this.senkaStore,
     this.senkaController,
     this.worker = const BackupArchiveWorker(),
@@ -843,6 +959,9 @@ final class RecordBackupService extends ChangeNotifier {
   final Future<void> Function(File file)? deleteAdoptedBaseline;
   final Future<void> Function(File file)? afterJournalWritten;
   final Future<void> Function(String stage)? afterRestoreStage;
+
+  /// Drains game records that are still queued before reaching the database.
+  final Future<void> Function()? beforeManualSnapshot;
   final SenkaBackupStore? senkaStore;
   final SenkaController? senkaController;
   Future<void> _queue = Future<void>.value();
@@ -1798,13 +1917,23 @@ final class RecordBackupService extends ChangeNotifier {
     return '${_name(memberId)}-$timestamp.yhb';
   }
 
+  Future<BackupArchiveResult> _manualExportPayload(AccountScope scope) async {
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    final waitForRecords = beforeManualSnapshot;
+    if (waitForRecords != null) {
+      await waitForRecords();
+      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    }
+    final result = await _syncPayloadFor(scope.memberId);
+    if (!session.isCurrent(scope)) throw StateError('Game account changed');
+    return result;
+  }
+
   Future<String> export({AccountScope? expectedScope}) => _withExportScope((
     scope,
   ) async {
     final payload = await _enqueue(() async {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
-      final result = await _syncPayloadFor(scope.memberId);
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
+      final result = await _manualExportPayload(scope);
       return (name: _exportName(scope.memberId), bytes: result.bytes);
     }, replacesAutomaticFor: scope.memberId);
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
@@ -1829,12 +1958,10 @@ final class RecordBackupService extends ChangeNotifier {
     // Prepare before a provider can create an empty document. Once the picker
     // opens Android owns the staged bytes and can finish through backgrounding
     // or process recreation without another Dart write callback.
-    final bytes = await _enqueue(() async {
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
-      final result = await _syncPayloadFor(scope.memberId);
-      if (!session.isCurrent(scope)) throw StateError('Game account changed');
-      return result.bytes;
-    }, replacesAutomaticFor: scope.memberId);
+    final bytes = await _enqueue(
+      () async => (await _manualExportPayload(scope)).bytes,
+      replacesAutomaticFor: scope.memberId,
+    );
     if (!session.isCurrent(scope)) throw StateError('Game account changed');
     final token = await port.saveFile(_exportName(scope.memberId), bytes);
     if (token == null) return false;
@@ -1900,9 +2027,11 @@ final class RecordBackupService extends ChangeNotifier {
           senkaRaw: archive.senkaRaw,
           senkaSources: archive.senkaSources,
           writerId: installationId ?? await database.backupSourceId(),
+          writerRowIds: archive._allWriterRowIds(),
           rowIds: {
             for (final table in LogbookDatabase.backupTables)
-              if (table != 'pending_construction_logs')
+              if (table != 'pending_construction_logs' &&
+                  table != LogbookDatabase.experienceTable)
                 table: {
                   for (final row in archive.tables[table]!)
                     '${row['id']}': row['id'] as int,

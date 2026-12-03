@@ -11,6 +11,9 @@ import 'layout_settings_store.dart';
 import 'hd_layout_settings.dart';
 import 'smart_panel_settings.dart';
 import 'camera_avoidance_settings.dart';
+import 'ui_font_size.dart';
+import 'dashboard_display_mode.dart';
+import 'top_notice_kind.dart';
 
 class LayoutSettingsController extends ChangeNotifier {
   LayoutSettingsController._(
@@ -30,6 +33,17 @@ class LayoutSettingsController extends ChangeNotifier {
     this._fontLocaleCode,
     this._fleetMoraleMetricMode,
   );
+
+  final _workspaceChanges = ValueNotifier(0);
+
+  /// Workspace listeners skip settings that only change briefing card content.
+  Listenable get workspaceChanges => _workspaceChanges;
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _workspaceChanges.value++;
+  }
 
   static Future<LayoutSettingsController> load(
     LayoutSettingsStore store, {
@@ -83,6 +97,17 @@ class LayoutSettingsController extends ChangeNotifier {
     controller._customFontController = customFontController;
     controller._lastCustomFontFamily = customFontController?.fontFamily;
     customFontController?.addListener(controller._handleCustomFontChanged);
+    if (store is DashboardDisplayModeSettingsStore) {
+      try {
+        controller._dashboardDisplayMode =
+            await (store as DashboardDisplayModeSettingsStore)
+                .loadDashboardDisplayMode();
+      } catch (error) {
+        debugPrint('Briefing display preference could not be loaded: $error');
+      }
+    }
+    controller._persistedDashboardDisplayMode =
+        controller._dashboardDisplayMode;
     if (store is WorkspaceMenuPositionStore) {
       final position = await (store as WorkspaceMenuPositionStore)
           .loadWorkspaceMenuPosition();
@@ -116,6 +141,7 @@ class LayoutSettingsController extends ChangeNotifier {
         headerEquipmentCapacityId,
       );
       final migratesFurnitureCoin = !savedOrder.contains(headerFurnitureCoinId);
+      final migratesGameRefresh = !savedOrder.contains(headerGameRefreshId);
       controller._headerResourceOrder = normalizeHeaderResourceOrder(
         savedOrder,
       );
@@ -174,6 +200,7 @@ class LayoutSettingsController extends ChangeNotifier {
           migratesNosakiTimer ||
           migratesShipCapacity ||
           migratesEquipmentCapacity ||
+          migratesGameRefresh ||
           migratesFurnitureCoin) {
         await headerStore.saveHeaderResourceOrder(
           controller._headerResourceOrder!,
@@ -250,6 +277,11 @@ class LayoutSettingsController extends ChangeNotifier {
       controller._topNoticeDurationSeconds = await topNoticeStore
           .loadTopNoticeDurationSeconds();
     }
+    if (store case final TopNoticeKindSettingsStore kindStore) {
+      controller._topNoticeKindOverrides.addAll(
+        await kindStore.loadTopNoticeKindOverrides(),
+      );
+    }
     if (store is UiDisplaySizeSettingsStore) {
       controller._uiDisplaySize = await (store as UiDisplaySizeSettingsStore)
           .loadUiDisplaySize();
@@ -261,6 +293,15 @@ class LayoutSettingsController extends ChangeNotifier {
           await (store as WorkspaceMenuSizeSettingsStore)
               .loadWorkspaceMenuSize();
     }
+    if (store is UiFontSizeSettingsStore) {
+      try {
+        controller._uiFontSize = await (store as UiFontSizeSettingsStore)
+            .loadUiFontSize();
+      } catch (error) {
+        debugPrint('UI font size preference could not be loaded: $error');
+      }
+    }
+    controller._persistedUiFontSize = controller._uiFontSize;
     if (store is MinimalResourcePositionSettingsStore) {
       controller._minimalResourcePosition =
           await (store as MinimalResourcePositionSettingsStore)
@@ -305,6 +346,41 @@ class LayoutSettingsController extends ChangeNotifier {
 
   bool _uiLocked = false;
   bool get uiLocked => _uiLocked;
+
+  DashboardDisplayMode _dashboardDisplayMode = DashboardDisplayMode.accordion;
+  DashboardDisplayMode _persistedDashboardDisplayMode =
+      DashboardDisplayMode.accordion;
+  Future<void> _dashboardDisplayModeSaveQueue = Future<void>.value();
+  int _dashboardDisplayModeRevision = 0;
+  bool _dashboardDisplayModeDisposed = false;
+  DashboardDisplayMode get dashboardDisplayMode => _dashboardDisplayMode;
+
+  Future<void> setDashboardDisplayMode(DashboardDisplayMode mode) async {
+    if (_dashboardDisplayModeDisposed) return;
+    if (_dashboardDisplayMode == mode) return _dashboardDisplayModeSaveQueue;
+    final revision = ++_dashboardDisplayModeRevision;
+    _dashboardDisplayMode = mode;
+    if (_store is DashboardDisplayModeSettingsStore) {
+      final save = _dashboardDisplayModeSaveQueue.then((_) async {
+        try {
+          await (_store as DashboardDisplayModeSettingsStore)
+              .saveDashboardDisplayMode(mode);
+          _persistedDashboardDisplayMode = mode;
+        } catch (error) {
+          if (revision == _dashboardDisplayModeRevision) {
+            _dashboardDisplayMode = _persistedDashboardDisplayMode;
+            if (!_dashboardDisplayModeDisposed) notifyListeners();
+          }
+          debugPrint('Briefing display preference could not be saved: $error');
+        }
+      });
+      _dashboardDisplayModeSaveQueue = save;
+      notifyListeners();
+      await save;
+    } else {
+      notifyListeners();
+    }
+  }
 
   CameraAvoidanceSettings _cameraAvoidanceSettings =
       const CameraAvoidanceSettings();
@@ -422,6 +498,40 @@ class LayoutSettingsController extends ChangeNotifier {
   UiDisplaySize _uiDisplaySize = UiDisplaySize.normal;
   UiDisplaySize get uiDisplaySize => _uiDisplaySize;
 
+  UiFontSize _uiFontSize = UiFontSize.system;
+  UiFontSize _persistedUiFontSize = UiFontSize.system;
+  Future<void> _uiFontSizeSaveQueue = Future<void>.value();
+  int _uiFontSizeRevision = 0;
+  bool _uiFontSizeDisposed = false;
+  UiFontSize get uiFontSize => _uiFontSize;
+
+  Future<void> setUiFontSize(UiFontSize size) async {
+    if (_uiFontSizeDisposed) return;
+    if (_uiFontSize == size) return _uiFontSizeSaveQueue;
+    final revision = ++_uiFontSizeRevision;
+    _uiFontSize = size;
+    if (_store is UiFontSizeSettingsStore) {
+      // Preview immediately while committing rapid selections in order.
+      final save = _uiFontSizeSaveQueue.then((_) async {
+        try {
+          await (_store as UiFontSizeSettingsStore).saveUiFontSize(size);
+          _persistedUiFontSize = size;
+        } catch (error) {
+          if (revision == _uiFontSizeRevision) {
+            _uiFontSize = _persistedUiFontSize;
+            if (!_uiFontSizeDisposed) notifyListeners();
+          }
+          debugPrint('UI font size preference could not be saved: $error');
+        }
+      });
+      _uiFontSizeSaveQueue = save;
+      notifyListeners();
+      await save;
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> setUiDisplaySize(UiDisplaySize size) async {
     if (_uiDisplaySize == size) return;
     _uiDisplaySize = size;
@@ -520,9 +630,22 @@ class LayoutSettingsController extends ChangeNotifier {
 
   bool _topNoticeEnabled = true;
   int _topNoticeDurationSeconds = 5;
+  final _topNoticeKindOverrides = <TopNoticeKind, bool>{};
 
   bool get topNoticeEnabled => _topNoticeEnabled;
   int get topNoticeDurationSeconds => _topNoticeDurationSeconds;
+
+  bool isTopNoticeKindEnabled(TopNoticeKind kind) =>
+      _topNoticeKindOverrides[kind] ?? true;
+
+  Future<void> setTopNoticeKindEnabled(TopNoticeKind kind, bool enabled) async {
+    if (isTopNoticeKindEnabled(kind) == enabled) return;
+    _topNoticeKindOverrides[kind] = enabled;
+    notifyListeners();
+    if (_store case final TopNoticeKindSettingsStore kindStore) {
+      await kindStore.saveTopNoticeKindEnabled(kind, enabled);
+    }
+  }
 
   Future<void> setTopNoticeEnabled(bool enabled) async {
     if (_topNoticeEnabled == enabled) return;
@@ -554,7 +677,7 @@ class LayoutSettingsController extends ChangeNotifier {
   Future<void> setFleetDisplayFields(Iterable<String> fields) async {
     _fleetDisplayFieldsLoaded = true;
     _fleetDisplayFields = normalizeDisplayFields(fields);
-    notifyListeners();
+    super.notifyListeners();
     if (_store is FleetDisplaySettingsStore) {
       await (_store as FleetDisplaySettingsStore).saveFleetDisplayFields(
         _fleetDisplayFields.toList(),
@@ -599,7 +722,7 @@ class LayoutSettingsController extends ChangeNotifier {
   Future<void> setFleetShipTypeLabelMode(FleetShipTypeLabelMode mode) async {
     if (_fleetShipTypeLabelMode == mode) return;
     _fleetShipTypeLabelMode = mode;
-    notifyListeners();
+    super.notifyListeners();
     if (_store is FleetDisplaySettingsStore) {
       await (_store as FleetDisplaySettingsStore).saveFleetShipTypeLabelMode(
         mode,
@@ -612,7 +735,7 @@ class LayoutSettingsController extends ChangeNotifier {
   Future<void> setFleetSelectorLabelMode(FleetSelectorLabelMode mode) async {
     if (fleetSelectorLabelModeSetting == mode) return;
     setFleetSelectorLabelModeSetting(mode);
-    notifyListeners();
+    super.notifyListeners();
     if (_store is FleetDisplaySettingsStore) {
       await (_store as FleetDisplaySettingsStore).saveFleetSelectorLabelMode(
         mode,
@@ -649,7 +772,7 @@ class LayoutSettingsController extends ChangeNotifier {
     );
     if (module == 'expedition') _expeditionCountdownConfigured = true;
     _moduleDisplayFields[module] = selected;
-    notifyListeners();
+    super.notifyListeners();
     if (_store is ModuleDisplaySettingsStore) {
       await (_store as ModuleDisplaySettingsStore).saveModuleDisplayFields(
         module,
@@ -667,7 +790,7 @@ class LayoutSettingsController extends ChangeNotifier {
   Future<void> setModuleShowLogo(String module, bool show) async {
     if (_moduleShowLogo[module] == show) return;
     _moduleShowLogo[module] = show;
-    notifyListeners();
+    super.notifyListeners();
     if (_store is ModuleDisplaySettingsStore) {
       await (_store as ModuleDisplaySettingsStore).saveModuleShowLogo(
         module,
@@ -679,7 +802,7 @@ class LayoutSettingsController extends ChangeNotifier {
   Future<void> setModuleShowName(String module, bool show) async {
     if (_moduleShowName[module] == show) return;
     _moduleShowName[module] = show;
-    notifyListeners();
+    super.notifyListeners();
     if (_store is ModuleDisplaySettingsStore) {
       await (_store as ModuleDisplaySettingsStore).saveModuleShowName(
         module,
@@ -696,7 +819,7 @@ class LayoutSettingsController extends ChangeNotifier {
   ) async {
     if (repairFleetSelectorLabelModeSetting == mode) return;
     setRepairFleetSelectorLabelModeSetting(mode);
-    notifyListeners();
+    super.notifyListeners();
     if (_store is ModuleDisplaySettingsStore) {
       await (_store as ModuleDisplaySettingsStore)
           .saveRepairFleetSelectorLabelMode(mode);
@@ -1060,9 +1183,12 @@ class LayoutSettingsController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _dashboardDisplayModeDisposed = true;
+    _uiFontSizeDisposed = true;
     _cameraAvoidanceDisposed = true;
     _appThemeDisposed = true;
     customFontController?.removeListener(_handleCustomFontChanged);
+    _workspaceChanges.dispose();
     super.dispose();
   }
 

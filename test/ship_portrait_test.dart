@@ -31,25 +31,36 @@ class _ControlledPortraitCache extends ShipPortraitCache {
   _ControlledPortraitCache({
     required this.files,
     this.evictionCompleters = const <String, Completer<void>>{},
+    this.routeChanges,
   }) : super(
          directoryProvider: () async => Directory.systemTemp,
          client: http.Client(),
        );
 
-  final List<File> files;
+  final List<File?> files;
   final Map<String, Completer<void>> evictionCompleters;
+  final Listenable? routeChanges;
   final List<Uri> resolvedUris = <Uri>[];
+  final List<String> resolvedKeys = <String>[];
   final List<Uri> evictedUris = <Uri>[];
+
+  @override
+  Listenable? routeChangesFor(Uri uri) => routeChanges;
 
   @override
   Future<File?> resolve({required String cacheKey, required Uri uri}) {
     final index = resolvedUris.length.clamp(0, files.length - 1);
     resolvedUris.add(uri);
+    resolvedKeys.add(cacheKey);
     return SynchronousFuture<File?>(files[index]);
   }
 
   @override
-  Future<void> evict({required String cacheKey, required Uri uri}) {
+  Future<void> evict({
+    required String cacheKey,
+    required Uri uri,
+    File? resolvedFile,
+  }) {
     evictedUris.add(uri);
     return evictionCompleters[uri.toString()]?.future ??
         SynchronousFuture<void>(null);
@@ -99,6 +110,26 @@ void main() {
       expect(
         uri.toString(),
         'https://w01y.kancolle-server.com/kcs2/resources/ship/banner/1501_2115.png?version=7',
+      );
+    });
+
+    test('damaged portrait uses the remodel_dmg cipher and ship version', () {
+      const ship = MasterShip(
+        id: 163,
+        name: 'まるゆ',
+        shipTypeId: 22,
+        portraitVersion: '7',
+      );
+
+      final uri = ShipPortraitUriBuilder.build(
+        ship: ship,
+        serverOrigin: 'https://example.test',
+        isDamaged: true,
+      );
+
+      expect(
+        uri.toString(),
+        'https://example.test/kcs2/resources/ship/remodel_dmg/0163_2809.png?version=7',
       );
     });
 
@@ -184,6 +215,78 @@ void main() {
     final image = tester.widget<Image>(find.byType(Image));
     expect(image.image, isA<ResizeImage>());
     expect((image.image as ResizeImage).height, 106);
+  });
+
+  testWidgets('mounted portrait reloads when the VPN route changes', (
+    tester,
+  ) async {
+    final route = ValueNotifier(false);
+    final image = File('assets/app_icon.png');
+    final cache = _ControlledPortraitCache(
+      files: [null, image],
+      routeChanges: route,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShipPortrait(
+          ship: const MasterShip(
+            id: 748,
+            name: '扶桑改二補',
+            shipTypeId: 10,
+            portraitVersion: '92',
+          ),
+          serverOrigin: 'https://w00g.kancolle-server.com',
+          cache: cache,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+
+    route.value = true;
+    await tester.pumpAndSettle();
+    expect(cache.resolvedKeys, ['748_remodel', '748_remodel']);
+    expect(tester.widget<Image>(find.byType(Image)).image, FileImage(image));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    route.value = false;
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(cache.resolvedKeys, hasLength(2));
+    route.dispose();
+  });
+
+  testWidgets('missing damaged art uses the separately cached normal art', (
+    tester,
+  ) async {
+    final normal = File('assets/app_icon.png');
+    final cache = _ControlledPortraitCache(files: [null, normal]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShipPortrait(
+          ship: const MasterShip(
+            id: 163,
+            name: 'まるゆ',
+            shipTypeId: 22,
+            portraitVersion: '7',
+          ),
+          serverOrigin: 'https://example.test',
+          isDamaged: true,
+          cache: cache,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(cache.resolvedKeys, ['163_remodel_dmg', '163_remodel']);
+    expect(cache.resolvedUris.map((uri) => uri.pathSegments[3]), [
+      'remodel_dmg',
+      'remodel',
+    ]);
+    final image = tester.widget<Image>(find.byType(Image));
+    expect(image.image, FileImage(normal));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('decode failure is evicted and retried exactly once', (

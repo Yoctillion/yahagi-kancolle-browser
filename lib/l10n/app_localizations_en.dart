@@ -9,14 +9,167 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get cameraAvoidanceTitle => 'Camera avoidance';
+  String get gameStartupCheckTitle => 'Startup checks';
+
+  @override
+  String get gameStartupCheckDescription =>
+      'Show loading stages, progress, and connection details.';
+
+  @override
+  String get gameStartupCheckSaveFailed =>
+      'Startup check settings could not be saved. Try again.';
+
+  @override
+  String get gameStartupLoadingResources => 'Loading game resources';
+
+  @override
+  String gameStartupResourceRequests(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count requests',
+      one: '$count request',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get gameStartupPreparingStep => 'Connection';
+
+  @override
+  String get gameStartupPageStep => 'Entry page';
+
+  @override
+  String get gameStartupGameStep => 'Game startup';
+
+  @override
+  String get gameStartupPreparing => 'Preparing the connection';
+
+  @override
+  String get gameStartupPage => 'Loading the entry page';
+
+  @override
+  String get gameStartupLoadingGame => 'Starting the game';
+
+  @override
+  String get gameStartupStalled =>
+      'No progress for 20 seconds. You can keep waiting or reload.';
+
+  @override
+  String get gameStartupConnectionDetails => 'Connection details';
+
+  @override
+  String get gameStartupStageLabel => 'Failed stage';
+
+  @override
+  String get gameStartupHostLabel => 'Host';
+
+  @override
+  String get gameStartupCodeLabel => 'Error code';
+
+  @override
+  String get gameStartupCopyDetails => 'Copy error details';
+
+  @override
+  String get gameStartupDetailsCopied => 'Error details copied';
+
+  @override
+  String get gameStartupCopyFailed => 'Could not copy. Try again.';
+
+  @override
+  String get gameStartupLocalHttpProxyUnavailable =>
+      'Could not connect to the local HTTP proxy';
+
+  @override
+  String get gameStartupLocalHttpProxyHelp =>
+      'Check that the local proxy is running and that the address and port are correct, then try again.';
+
+  @override
+  String get gameStartupPageNetworkError =>
+      'Could not load the game entry page';
+
+  @override
+  String get gameStartupPageAccessDenied => 'The game entry page denied access';
+
+  @override
+  String get gameStartupPageServerError =>
+      'The game entry server is temporarily unavailable';
+
+  @override
+  String get gameStartupPageTimedOut =>
+      'Loading the game page timed out. Try again.';
+
+  @override
+  String get gameStartupGadgetError =>
+      'The game startup script could not be loaded';
+
+  @override
+  String gameWebViewStartupFailed(String errorType) {
+    return 'Failed to start the game page: $errorType';
+  }
+
+  @override
+  String gameWebViewPageLoadFailed(String code) {
+    return 'Failed to load the game page [$code]. Reload or check your network.';
+  }
+
+  @override
+  String gameWebViewPagePreparationFailed(String errorType) {
+    return 'Failed to prepare the game page: $errorType';
+  }
+
+  @override
+  String gameWebViewCaptureModeUpdateFailed(String errorType) {
+    return 'Failed to update the capture mode: $errorType';
+  }
+
+  @override
+  String gameWebViewNetworkRetryFailed(String errorType) {
+    return 'Network retry failed: $errorType';
+  }
+
+  @override
+  String get debuffReminderTitle => 'Armor debuff reminder';
+
+  @override
+  String get debuffReminderSourcePort => 'Port';
+
+  @override
+  String get debuffReminderSourceBattleResult => 'Battle results';
+
+  @override
+  String get debuffReminderSourceAirDefense => 'Base air defense';
+
+  @override
+  String debuffReminderMessage(String source) {
+    return '$source: Puzzle or debuff cue detected.';
+  }
+
+  @override
+  String get debuffReminderSectionTitle => 'In-game reminders';
+
+  @override
+  String get debuffReminderSettingTitle => 'Armor debuff reminder';
+
+  @override
+  String get debuffReminderSettingSubtitle =>
+      'Both options vibrate when a puzzle or debuff cue is detected.';
+
+  @override
+  String get debuffReminderStyleDialog => 'Confirmation dialog (default)';
+
+  @override
+  String get debuffReminderStyleTopNotice => 'Top notice';
+
+  @override
+  String get cameraAvoidanceTitle => 'Camera cutout spacing';
 
   @override
   String get cameraAvoidanceDesc =>
       'Adjust the interface spacing on the camera side. The spacing switches sides automatically when you flip the screen.';
 
   @override
-  String get cameraAvoidanceDistance => 'Avoidance distance';
+  String get cameraAvoidanceDistance => 'Spacing';
 
   @override
   String get operationProtectionTitle => 'Accidental action protection';
@@ -176,8 +329,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Anonymous device and usage statistics';
 
   @override
+  String get telemetrySaveFailed =>
+      'Settings could not be saved. Statistics are stopped for now, but the previous setting may return after a restart. Please retry saving.';
+
+  @override
+  String get telemetryRetrySave => 'Retry saving statistics settings';
+
+  @override
   String get telemetryAnonymousStatsDesc =>
-      'Send anonymous statistics to help the developer improve the app. No account or personal information is included.';
+      'Send anonymous device information and rendering mode statistics to help improve the app. No account or personal information is included.';
 
   @override
   String get diagnosticPrivacyTitle => 'Privacy-protected diagnostics';
@@ -362,6 +522,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeClearSkyBlue => 'Clear sky blue';
+
+  @override
+  String get uiFontSizeTitle => 'Interface font size';
+
+  @override
+  String get uiFontSizeDescription => 'Default follows the system.';
+
+  @override
+  String get uiFontSizeSystem => 'Default (follow system)';
+
+  @override
+  String get uiFontSizeSmall => 'Small';
+
+  @override
+  String get uiFontSizeMedium => 'Medium';
+
+  @override
+  String get uiFontSizeLarge => 'Large';
 
   @override
   String get uiDisplaySizeTitle => 'UI size';
@@ -591,6 +769,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fleetBrief => 'Fleet summary';
 
   @override
+  String get fleetTransportPoints => 'Normal (tank) TP';
+
+  @override
+  String get fleetTransportOrdinary => 'Normal transport';
+
+  @override
+  String get fleetTransportTank => 'Tank transport';
+
+  @override
+  String fleetTransportPairedValues(int normal, int tank) {
+    return '$normal ($tank)';
+  }
+
+  @override
+  String get fleetCombinedTransportPoints => 'Combined TP';
+
+  @override
+  String get fleetShowTransportDetails => 'Show transport points';
+
+  @override
+  String get fleetTransportContribution => 'Fleet base TP';
+
+  @override
+  String get fleetTransportTotal => 'Total';
+
+  @override
+  String get fleetTransportKinuBonus => 'Kinu Kai Ni bonus';
+
+  @override
+  String fleetTransportRankValues(int s, int a) {
+    return 'S: $s (A: $a)';
+  }
+
+  @override
   String get expeditionBrief => 'Expedition summary';
 
   @override
@@ -625,6 +837,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get preSortieCheck => 'Pre-sortie checks';
+
+  @override
+  String get sortieExperience => 'Sortie EXP';
 
   @override
   String get sortieCheckShipsMode => 'Ships';
@@ -667,7 +882,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get questDesc => 'Quest description';
 
   @override
-  String get baseReward => 'Base rewards';
+  String get questRewards => 'Quest rewards';
 
   @override
   String get accepted => 'Accepted';
@@ -722,11 +937,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get aboutApp => 'About ヤハギ';
 
   @override
-  String get aboutSubtitle =>
-      'Learning edition 1.0.2 · Disclaimer · Check for updates';
-
-  @override
-  String get version => 'Learning edition 1.0.2';
+  String editionVersion(String number) {
+    return 'Learning edition $number';
+  }
 
   @override
   String get disclaimerTitle => 'Disclaimer (DISCLAIMER)';
@@ -754,6 +967,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get openSourceLicense => 'Open-source license: MIT License';
+
+  @override
+  String get harmonyOsSansNotice =>
+      'This app uses HarmonyOS Sans fonts. © 2021 Huawei Device Co., Ltd.';
 
   @override
   String get newVersionFound => '🚀 A new version is available!';
@@ -871,7 +1088,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'A heavily damaged ship remains after battle results! Stop advancing and check the in-game state before entering another battle.';
 
   @override
-  String get advanceWarningDamageControlActive => 'Damage control active';
+  String get advanceWarningDamageControlActive => 'Damage control equipped';
 
   @override
   String get advanceWarningReloadGame => 'Reload game';
@@ -1869,7 +2086,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nativeGameSurfaceSwitchRenderingModeHint =>
-      'This device is not compatible with this mode. Scroll the left menu and go to [Settings - Screen and sound] to change the rendering mode.';
+      'This device is not compatible with this mode. Scroll the left menu and go to [Settings - Game runtime] to change the rendering mode.';
 
   @override
   String nativeGameSurfacePageInitializationFailed(
@@ -1929,25 +2146,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sortUnlockAction => 'Unlock current sort';
 
   @override
-  String get settingsTabScreen => 'Screen and sound';
+  String get settingsTabScreen => 'Appearance & layout';
 
   @override
   String get settingsTabSound => 'Sound';
 
   @override
-  String get settingsTabBattle => 'Battle';
+  String get settingsTabBattle => 'Sortie & battle';
 
   @override
-  String get settingsTabNotification => 'Notifications';
+  String get settingsTabNotification => 'Notifications & reminders';
 
   @override
-  String get settingsTabNetwork => 'Network';
+  String get settingsTabNetwork => 'Network & connection';
 
   @override
-  String get settingsTabData => 'Data';
+  String get settingsTabData => 'Data management';
 
   @override
-  String get settingsTabAboutSupport => 'About';
+  String get settingsTabAboutSupport => 'About & support';
 
   @override
   String get notificationSectionSystem => 'System notification status';
@@ -2142,6 +2359,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get battleLastFormationHintDesc =>
       'When reaching a sortie node, show the formation last used there in the prediction panel.';
+
+  @override
+  String get fleetInformationSyncTitle => 'Fleet information sync';
+
+  @override
+  String get fleetInformationSyncImmediate => 'Immediate';
+
+  @override
+  String get fleetInformationSyncSettlement => 'After battle results';
+
+  @override
+  String get fleetInformationSyncImmediateDesc =>
+      'Update fleet HP and damage control usage when battle data arrives.';
+
+  @override
+  String get fleetInformationSyncSettlementDesc =>
+      'Update fleet HP and damage control usage when the battle result arrives.';
+
+  @override
+  String get fleetInformationSyncSaveFailed =>
+      'Could not save. Please try again.';
 
   @override
   String get battleEnemyPreviewPosition => 'Pre-battle enemy preview position';
@@ -2354,7 +2592,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get newShipAlertTitle => 'New unowned ship found';
+  String get newShipAlertTitle => 'New ship acquired';
 
   @override
   String newShipAlertBody(String names) {
@@ -2550,6 +2788,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get completionConditions => 'Completion conditions';
 
   @override
+  String get questEligibleFleets => 'Fleets meeting composition requirements:';
+
+  @override
+  String get questNoEligibleFleet => 'No qualifying fleet';
+
+  @override
+  String get questEligibleFleetFirst => '1st Fleet';
+
+  @override
+  String get questEligibleFleetSecond => '2nd Fleet';
+
+  @override
+  String get questEligibleFleetThird => '3rd Fleet';
+
+  @override
+  String get questEligibleFleetFourth => '4th Fleet';
+
+  @override
   String get questRelations => 'Quest relationships';
 
   @override
@@ -2566,7 +2822,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gameResourceCacheDesc =>
-      'Resources are downloaded from the official 艦隊これくしょん servers. The cache can be cleared at any time.';
+      'Resources are downloaded from the official KanColle servers. You can clear the cache at any time.';
 
   @override
   String get gameResourceCacheNone => 'Temporary cache';
@@ -2654,6 +2910,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get gameResourceCacheWaitingForWifi =>
       'Waiting for Wi-Fi. Downloading will resume automatically when connected.';
+
+  @override
+  String get gameResourceCachePreloadProxyBlocked =>
+      'Pre-downloads are paused while using Kanxy. Disconnect the Kanxy VPN and switch Yahagi back to the system network to continue.';
+
+  @override
+  String get gameResourceCacheManifestNotReady =>
+      'The resource list is not ready. Enter the game and wait for the list to load before downloading.';
+
+  @override
+  String get gameResourceCacheKanxyClearAndReload =>
+      'Clear Kanxy cache and reload the game';
+
+  @override
+  String get gameResourceCacheKanxyReloaded =>
+      'Yahagi’s Kanxy resource cache was cleared and the game was reloaded.';
+
+  @override
+  String get gameResourceCacheKanxyCleared =>
+      'Yahagi’s Kanxy resource cache was cleared. Please reload the game manually.';
 
   @override
   String get gameResourceCacheClearConfirmTitle => 'Clear game resource cache?';
@@ -3553,7 +3829,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get topNoticeEnabledSubtitle =>
-      'Show development, improvement, pre-sortie check, and quest completion alerts to the right of 「ヤハギ」 in the top bar';
+      'Show game alerts to the right of 「ヤハギ」';
 
   @override
   String get topNoticeDurationTitle => 'Alert duration';
@@ -3570,6 +3846,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get topNoticeDuration15s => '15 seconds';
+
+  @override
+  String get topNoticeGroupFleet => 'Sorties and expeditions';
+
+  @override
+  String get topNoticeGroupOperation => 'Action results';
+
+  @override
+  String get topNoticeGroupOther => 'Other alerts';
+
+  @override
+  String get topNoticeKindSortieHeavyDamage => 'Sortie heavy damage warning';
+
+  @override
+  String get topNoticeKindSortieSupply => 'Sortie resupply reminder';
+
+  @override
+  String get topNoticeKindExpeditionHeavyDamage =>
+      'Expedition heavy damage warning';
+
+  @override
+  String get topNoticeKindExpeditionSupply => 'Expedition resupply reminder';
+
+  @override
+  String get topNoticeKindExpeditionSuccess => 'Expedition success check';
+
+  @override
+  String get topNoticeKindSortieCapacity => 'Sortie capacity warning';
+
+  @override
+  String get topNoticeKindEquipmentDevelopment => 'Equipment development';
+
+  @override
+  String get topNoticeKindEquipmentImprovement => 'Equipment improvement';
+
+  @override
+  String get topNoticeKindModernization => 'Modernization';
+
+  @override
+  String get topNoticeKindMarriage => 'Marriage';
+
+  @override
+  String get topNoticeKindPracticeExperience => 'Exercise EXP';
+
+  @override
+  String get topNoticeKindQuestCompletion => 'Quest completion';
 
   @override
   String questCompletionSingleNotice(String title) {
@@ -3717,6 +4039,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeSortieReasonExpansionSlot => 'Expansion slots unused';
+
+  @override
+  String noticeSortieHeavyDamage(String fleets) {
+    return 'Sortie alert: Heavily damaged ships in fleet $fleets';
+  }
+
+  @override
+  String noticeSortieSupplyWarning(String fleets) {
+    return 'Sortie alert: Fleet $fleets not resupplied';
+  }
+
+  @override
+  String noticeExpeditionHeavyDamage(String fleets) {
+    return 'Expedition alert: Heavily damaged ships in fleet $fleets';
+  }
+
+  @override
+  String noticeExpeditionPossibleFailure(int fleet, String expedition) {
+    return 'Fleet $fleet\'s expedition $expedition may fail';
+  }
+
+  @override
+  String noticeExpeditionSupplyWarning(String fleets) {
+    return 'Expedition alert: Fleet $fleets not resupplied';
+  }
 
   @override
   String get lockUi => 'Lock interface';
@@ -3874,7 +4221,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Import a font you like, then preview and apply it. Supports TTF and OTF, up to 32 MB.';
 
   @override
-  String get customFontDefault => 'Default font (follows interface language)';
+  String get customFontDefault => 'Default font (system font size)';
 
   @override
   String get customFontImport => 'Import font';
@@ -4003,7 +4350,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String questApplyQuery(int count) {
-    return 'Show $count quests';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Show $count quests',
+      one: 'Show 1 quest',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -4033,7 +4386,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String questQueryActive(int count) {
-    return '$count query conditions applied';
+    return 'Active filters: $count';
   }
 
   @override
@@ -4105,4 +4458,185 @@ class AppLocalizationsEn extends AppLocalizations {
   String practiceSubmarineExpS(int exp) {
     return 'Submarine S-rank $exp';
   }
+
+  @override
+  String get settingsTabRuntime => 'Game runtime';
+
+  @override
+  String get settingsGroupAppearance => 'Appearance';
+
+  @override
+  String get settingsGroupScreenAdaptation => 'Screen adaptation';
+
+  @override
+  String get settingsGroupLayoutPosition => 'Layout & position';
+
+  @override
+  String get settingsGroupContentCustomization => 'Content customization';
+
+  @override
+  String get settingsGroupLayoutManagement => 'Layout management';
+
+  @override
+  String get settingsOtherModuleDisplay => 'Other module content';
+
+  @override
+  String get settingsEditInformationLayout => 'Edit information panel layout';
+
+  @override
+  String get settingsEditHdLayout => 'Edit HD layout';
+
+  @override
+  String get settingsResetMenuOrder => 'Reset menu order';
+
+  @override
+  String get settingsResetCardOrder => 'Reset card order';
+
+  @override
+  String get settingsGroupPerformanceRendering => 'Performance & rendering';
+
+  @override
+  String get settingsGroupSubtitles => 'Subtitles';
+
+  @override
+  String get settingsGroupScreenBackground => 'Screen & background operation';
+
+  @override
+  String get settingsGroupInformationCapture => 'Game information capture';
+
+  @override
+  String get settingsFrameRefreshConfirm => 'Confirm before frame refresh';
+
+  @override
+  String get settingsFrameRefreshConfirmDescription =>
+      'Show confirmation before refreshing the game frame from the header.';
+
+  @override
+  String get settingsFrameRefreshConfirmSaveFailed =>
+      'Could not save frame refresh confirmation. Please try again.';
+
+  @override
+  String get settingsGroupDebuff => 'Gimmicks & armor debuff';
+
+  @override
+  String get settingsGroupShipStatusFeedback => 'Ship status feedback';
+
+  @override
+  String get settingsGroupSystemNotifications => 'System notifications';
+
+  @override
+  String get settingsEnableSystemNotifications => 'Enable system notifications';
+
+  @override
+  String get settingsSystemNotificationSound => 'System notification sound';
+
+  @override
+  String get settingsSystemNotificationVibration =>
+      'System notification vibration';
+
+  @override
+  String get settingsGroupDataUpdates => 'Data updates';
+
+  @override
+  String get settingsGroupDataSharingPrivacy => 'Data sharing & privacy';
+
+  @override
+  String get settingsGroupClearLocalData => 'Clear local data';
+
+  @override
+  String get settingsGroupAccount => 'Account';
+
+  @override
+  String get settingsGroupDiagnosticsSupport => 'Diagnostics & support';
+
+  @override
+  String get settingsStatusEnabled => 'Enabled';
+
+  @override
+  String get settingsStatusDisabled => 'Disabled';
+
+  @override
+  String get settingsFleetDisplayStandard => 'Standard fleet card';
+
+  @override
+  String get settingsFleetDisplayHd => 'HD two-column fleet card';
+
+  @override
+  String get briefingDisplayTitle => 'Briefing display';
+
+  @override
+  String get briefingDisplayDescription =>
+      'In accordion mode, you can expand several panels at once. In tab mode, use the tabs at the top to switch panels. This setting has no effect in HD mode.';
+
+  @override
+  String get briefingDisplayAccordion => 'Accordion';
+
+  @override
+  String get briefingDisplayTabs => 'Tabs';
+
+  @override
+  String get briefingTabForecast => 'Forecast';
+
+  @override
+  String get briefingTabFleet => 'Fleet';
+
+  @override
+  String get briefingTabLandBase => 'Air Base';
+
+  @override
+  String get briefingTabExpedition => 'Exped.';
+
+  @override
+  String get briefingTabRepair => 'Repair';
+
+  @override
+  String get briefingTabConstruction => 'Build';
+
+  @override
+  String get briefingTabQuests => 'Quests';
+
+  @override
+  String get briefingTabPreSortie => 'Check';
+
+  @override
+  String get questProgressDataTitle => 'Quest progress data';
+
+  @override
+  String questProgressDataVersion(String version) {
+    return 'Data version: $version';
+  }
+
+  @override
+  String questProgressDataSource(String source) {
+    return 'Source: $source';
+  }
+
+  @override
+  String get questProgressBundledSource => 'Poi (bundled)';
+
+  @override
+  String get questProgressCheckUpdates => 'Check quest progress data updates';
+
+  @override
+  String get questProgressChecking => 'Checking quest progress data…';
+
+  @override
+  String get questProgressUpToDate => 'Quest progress data is up to date.';
+
+  @override
+  String questProgressUpdated(String oldVersion, String newVersion) {
+    return 'Quest progress data updated from $oldVersion to $newVersion. Changes are effective immediately.';
+  }
+
+  @override
+  String get questProgressNetworkError =>
+      'Could not connect to the quest progress data source. Please try again later.';
+
+  @override
+  String get questProgressValidationError =>
+      'Quest progress data could not be validated. The current version has been kept.';
+
+  @override
+  String get questProgressStorageError =>
+      'Quest progress data could not be saved. The current version has been kept.';
 }

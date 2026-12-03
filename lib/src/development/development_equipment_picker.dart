@@ -1,4 +1,5 @@
 import '../theme/app_palette.dart';
+import '../widgets/app_segmented_style.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ Future<void> showDevelopmentEquipmentPicker(
   BuildContext context,
   EquipmentDevelopmentController controller,
 ) => showDialog<void>(
+  barrierDismissible: false,
   context: context,
   builder: (dialogContext) => AnimatedBuilder(
     animation: controller,
@@ -161,11 +163,9 @@ class _DevelopmentEquipmentPickerState
                           final group = groups[index];
                           final selected = group.key == selectedGroupKey;
                           return Material(
-                            color: appColor(
+                            color: AppSegmentedStyle.selection(
                               context,
-                              selected
-                                  ? const Color(0xff244b69)
-                                  : Colors.transparent,
+                              selected,
                             ),
                             child: InkWell(
                               key: Key(
@@ -185,6 +185,12 @@ class _DevelopmentEquipmentPickerState
                                   style: appTextStyle(
                                     context,
                                     TextStyle(
+                                      color: selected
+                                          ? AppSegmentedStyle.foreground(
+                                              context,
+                                              true,
+                                            )
+                                          : null,
                                       fontSize: 12,
                                       fontWeight: selected
                                           ? FontWeight.w800
@@ -399,6 +405,7 @@ Future<void> _showSearchDialog(
   EquipmentDevelopmentController controller,
 ) async {
   final value = await showDialog<String>(
+    barrierDismissible: false,
     context: context,
     builder: (context) =>
         _DevelopmentSearchDialog(initialValue: controller.equipmentSearch),

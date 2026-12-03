@@ -12,6 +12,7 @@ import '../layout/adaptive_layout.dart';
 import '../settings/display_mode_store.dart';
 import 'quest_catalog.dart';
 import 'quest_progress_engine.dart';
+import 'quest_progress_display.dart';
 import 'quest_catalog_controller.dart';
 import 'quest_query_controls.dart';
 
@@ -22,6 +23,7 @@ class QuestCenterPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.initialQuestId,
+    this.questOpenRequest = 0,
     this.showTitle = true,
     this.displayMode = DisplayMode.auto,
     this.mode = QuestCenterMode.active,
@@ -35,6 +37,7 @@ class QuestCenterPage extends StatefulWidget {
 
   final GameStateController controller;
   final int? initialQuestId;
+  final int questOpenRequest;
   final bool showTitle;
   final DisplayMode displayMode;
   final QuestCenterMode mode;
@@ -105,18 +108,22 @@ class _QuestCenterPageState extends State<QuestCenterPage> {
   @override
   void didUpdateWidget(QuestCenterPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialQuestId != null &&
-        widget.initialQuestId != oldWidget.initialQuestId) {
+    final openRequested =
+        widget.initialQuestId != null &&
+        (widget.initialQuestId != oldWidget.initialQuestId ||
+            widget.questOpenRequest != oldWidget.questOpenRequest);
+    if (openRequested) {
       _selectedQuestId = _targetQuestId = widget.initialQuestId;
       _explicitTarget = true;
       _selectionRequired = false;
       _history.clear();
       _detailTab = 0;
+      _restoreDetailOffset(0);
     }
     if (widget.mode != oldWidget.mode) {
       _mode = widget.mode;
       _history.clear();
-      if (widget.initialQuestId == oldWidget.initialQuestId) {
+      if (!openRequested) {
         _explicitTarget = false;
       }
     }
@@ -322,14 +329,12 @@ class _QuestCenterPageState extends State<QuestCenterPage> {
                 title: _questTitle(selected),
                 detail: _questDescription(selected),
                 translationEnabled: _translationEnabled,
-                serverProgress: widget
-                    .controller
-                    .state
-                    .quests[selected.id]
-                    ?.serverProgressPercentLabel,
+                serverQuest: widget.controller.state.quests[selected.id],
                 steps:
                     widget.controller.questProgress?.stepsFor(selected.id) ??
                     const [],
+                qualifyingFleetIds: widget.controller.questProgress
+                    ?.qualifyingFleetIds(selected.id, widget.controller.state),
                 controller: _detailController,
                 tab: _detailTab,
                 onTabChanged: (index) {
@@ -784,12 +789,13 @@ class _QuestCard extends StatelessWidget {
                       key: Key('quest-card-status-${entry.id}'),
                       entry: entry,
                     ),
-                    _SmallTag(
-                      key: Key('quest-card-progress-${entry.id}'),
-                      label: entry.progressLabel,
-                      color: appColor(context, entry.progressColor),
-                      pill: true,
-                    ),
+                    if (entry.hasSeparateProgress)
+                      _SmallTag(
+                        key: Key('quest-card-progress-${entry.id}'),
+                        label: entry.progressLabel,
+                        color: entry.progressColor(context),
+                        pill: true,
+                      ),
                   ],
                 );
                 if (constraints.maxWidth <
@@ -863,7 +869,8 @@ class _QuestDetail extends StatelessWidget {
     this.onBack,
     this.onReturnToTarget,
     this.steps = const [],
-    this.serverProgress,
+    this.serverQuest,
+    this.qualifyingFleetIds,
   });
   final _QuestViewEntry entry;
   final String title, detail;
@@ -875,7 +882,8 @@ class _QuestDetail extends StatelessWidget {
   final QuestCatalog? catalog;
   final VoidCallback? onBack, onReturnToTarget;
   final List<QuestStepProgress> steps;
-  final String? serverProgress;
+  final GameQuest? serverQuest;
+  final List<int>? qualifyingFleetIds;
 
   @override
   Widget build(BuildContext context) {
@@ -971,16 +979,14 @@ class _QuestDetail extends StatelessWidget {
                         key: Key('quest-detail-status-${entry.id}'),
                         entry: entry,
                       ),
-                      if (entry.exactProgress case final progress?)
+                      if (entry.progressLabel != '—' &&
+                          entry.hasSeparateProgress)
                         _SmallTag(
-                          key: Key('quest-detail-exact-progress-${entry.id}'),
-                          label: progress,
-                          color: appColor(context, const Color(0xff8ec6e8)),
-                        )
-                      else if (entry.progressLabel != '—')
-                        _SmallTag(
+                          key: entry.progressLabel == entry.exactProgress
+                              ? Key('quest-detail-exact-progress-${entry.id}')
+                              : null,
                           label: entry.progressLabel,
-                          color: appColor(context, entry.progressColor),
+                          color: entry.progressColor(context),
                         ),
                     ],
                   ),
@@ -989,7 +995,7 @@ class _QuestDetail extends StatelessWidget {
                     builder: (context, constraints) {
                       final labels = [
                         l10n.questConditionsAndProgress,
-                        l10n.baseReward,
+                        l10n.questRewards,
                         l10n.questRelations,
                       ];
                       return Wrap(
@@ -1036,6 +1042,13 @@ class _QuestDetail extends StatelessWidget {
                   if (tab == 0) ...[
                     _DetailCard(
                       title: l10n.completionConditions,
+                      leading: switch (qualifyingFleetIds) {
+                        final ids? => _QualifyingFleets(
+                          fleetIds: ids,
+                          l10n: l10n,
+                        ),
+                        null => null,
+                      },
                       child: Text(
                         detail.isEmpty
                             ? l10n.noDescription
@@ -1047,26 +1060,22 @@ class _QuestDetail extends StatelessWidget {
                       const SizedBox(height: 9),
                       _DetailCard(
                         title: l10n.questLocalProgress,
+                        leading: switch (serverQuest) {
+                          final quest? => Text(
+                            l10n.questServerProgress(
+                              quest.serverProgressPercentLabel,
+                            ),
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: quest.serverProgressColor(context),
+                            ),
+                          ),
+                          null => null,
+                        },
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (serverProgress != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  l10n.questServerProgress(serverProgress!),
-                                  style: appTextStyle(
-                                    context,
-                                    TextStyle(
-                                      fontSize: 12,
-                                      color: appColor(
-                                        context,
-                                        Color(0xff9fb3bf),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
                             for (final step in steps)
                               Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -1091,9 +1100,11 @@ class _QuestDetail extends StatelessWidget {
                                         context,
                                         TextStyle(
                                           fontSize: 13,
-                                          color: step.count >= step.required
-                                              ? const Color(0xff67d6a3)
-                                              : const Color(0xffdbe8ef),
+                                          color: questProgressColor(
+                                            context,
+                                            current: step.count,
+                                            total: step.required,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -1117,7 +1128,7 @@ class _QuestDetail extends StatelessWidget {
                   ],
                   if (tab == 1)
                     _DetailCard(
-                      title: l10n.baseReward,
+                      title: l10n.questRewards,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -1440,41 +1451,97 @@ class _StatusBadge extends StatelessWidget {
     final positive =
         entry.status != QuestStatus.locked &&
         entry.status != QuestStatus.unknown;
-    final color = positive ? const Color(0xff67d2a6) : const Color(0xffe0ad4f);
+    final milestone = entry.serverMilestone;
+    final color =
+        milestone?.serverProgressColor(context) ??
+        appColor<Color>(
+          context,
+          positive ? const Color(0xff67d2a6) : const Color(0xffe0ad4f),
+        );
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: appColor(
-          context,
-          positive ? const Color(0xff173a31) : const Color(0xff3b3020),
-        ),
+        color: milestone != null
+            ? color.withValues(alpha: 0.14)
+            : appColor(
+                context,
+                positive ? const Color(0xff173a31) : const Color(0xff3b3020),
+              ),
         borderRadius: BorderRadius.circular(5),
-        border: Border.all(
-          color: appColor(context, color.withValues(alpha: 0.75)),
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.75)),
       ),
       child: Text(
         switch (entry.status) {
           QuestStatus.available => l10n.questAvailable,
-          QuestStatus.inProgress => l10n.inProgress,
+          QuestStatus.inProgress =>
+            milestone?.serverProgressPercentLabel ?? l10n.inProgress,
           QuestStatus.claimable => l10n.questClaimable,
           QuestStatus.locked => l10n.questLocked,
           QuestStatus.completed => l10n.questInferredCompleted,
           QuestStatus.unknown => l10n.questStateUnknown,
         },
-        style: appTextStyle(
-          context,
-          TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w800),
+        style: TextStyle(
+          color: color,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w800,
         ),
       ),
     );
   }
 }
 
+class _QualifyingFleets extends StatelessWidget {
+  const _QualifyingFleets({required this.fleetIds, required this.l10n});
+
+  final List<int> fleetIds;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = [
+      l10n.questEligibleFleetFirst,
+      l10n.questEligibleFleetSecond,
+      l10n.questEligibleFleetThird,
+      l10n.questEligibleFleetFourth,
+    ];
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(l10n.questEligibleFleets, style: _detailCardHeadingStyle(context)),
+        if (fleetIds.isEmpty)
+          _SmallTag(
+            label: l10n.questNoEligibleFleet,
+            color: appColor(context, const Color(0xffffd268)),
+            pill: true,
+          )
+        else
+          for (final id in fleetIds)
+            _SmallTag(
+              label: names[id - 1],
+              color: AppPalette.of(context).success,
+              pill: true,
+            ),
+      ],
+    );
+  }
+}
+
+TextStyle _detailCardHeadingStyle(BuildContext context) => appTextStyle(
+  context,
+  TextStyle(
+    color: appColor(context, const Color(0xffd4a85f)),
+    fontSize: 12.5,
+    fontWeight: FontWeight.w800,
+  ),
+);
+
 class _DetailCard extends StatelessWidget {
-  const _DetailCard({required this.title, required this.child});
+  const _DetailCard({required this.title, this.leading, required this.child});
 
   final String title;
+  final Widget? leading;
   final Widget child;
 
   @override
@@ -1488,17 +1555,8 @@ class _DetailCard extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: appTextStyle(
-            context,
-            TextStyle(
-              color: appColor(context, Color(0xffd4a85f)),
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        ),
+        if (leading case final widget?) ...[widget, const SizedBox(height: 8)],
+        Text(title, style: _detailCardHeadingStyle(context)),
         const SizedBox(height: 8),
         child,
       ],
@@ -1677,6 +1735,7 @@ class _QuestViewEntry {
     required this.category,
     required this.period,
     required this.progressLabel,
+    required this.liveQuest,
     required this.completed,
     required this.locked,
     required this.unlockState,
@@ -1706,7 +1765,8 @@ class _QuestViewEntry {
       // API type 5 covers both seasonal and yearly quests. Only catalog
       // recurrence metadata can distinguish them; retain the API fallback.
       period: quest.type == 5 && doc?.period == 6 ? 6 : quest.type,
-      progressLabel: quest.exactProgressLabel ?? quest.progressPercentLabel,
+      progressLabel: quest.displayProgressLabel,
+      liveQuest: quest,
       completed: quest.isCompleted,
       locked: false,
       unlockState: QuestUnlockState.unlocked,
@@ -1742,6 +1802,7 @@ class _QuestViewEntry {
       category: doc.category,
       period: doc.period,
       progressLabel: item.progressLabel,
+      liveQuest: live,
       completed: live?.isCompleted ?? item.inferredCompleted,
       locked: item.unlockState == QuestUnlockState.locked,
       unlockState: item.unlockState,
@@ -1764,6 +1825,7 @@ class _QuestViewEntry {
   final int category;
   final int period;
   final String progressLabel;
+  final GameQuest? liveQuest;
   final bool completed;
   final bool locked;
   final QuestUnlockState unlockState;
@@ -1775,6 +1837,18 @@ class _QuestViewEntry {
   final String? exactProgress;
   final List<QuestCatalogEntry> prerequisites;
   final List<QuestCatalogEntry> successors;
+
+  GameQuest? get serverMilestone {
+    final quest = liveQuest;
+    if (status == QuestStatus.inProgress &&
+        (quest?.progressFlag == 1 || quest?.progressFlag == 2)) {
+      return quest;
+    }
+    return null;
+  }
+
+  bool get hasSeparateProgress =>
+      progressLabel != serverMilestone?.serverProgressPercentLabel;
 
   String categoryLabel(BuildContext context) {
     final l10n =
@@ -1828,18 +1902,7 @@ class _QuestViewEntry {
     _ => const Color(0xffe58c4f),
   };
 
-  Color get progressColor {
-    if (completed) return const Color(0xff67d2a6);
-    final fraction = progressLabel.split('/');
-    if (fraction.length == 2) {
-      final current = int.tryParse(fraction[0]) ?? 0;
-      final total = int.tryParse(fraction[1]) ?? 0;
-      if (total > 0 && current * 2 >= total) return const Color(0xffe0ad4f);
-    }
-    if (progressLabel == '100%' || progressLabel == '50%+') {
-      return const Color(0xff67d2a6);
-    }
-    if (progressLabel == '80%+') return const Color(0xffe0ad4f);
-    return const Color(0xffa9bdc8);
-  }
+  Color progressColor(BuildContext context) =>
+      liveQuest?.progressColor(context) ??
+      questProgressColor(context, completed: completed);
 }
